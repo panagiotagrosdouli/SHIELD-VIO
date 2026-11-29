@@ -312,8 +312,10 @@ def build_public_v2_prediction_artifacts(
     destination.mkdir(parents=True, exist_ok=True)
 
     definition = load_failure_definition(failure_config)
-    if definition.schema_version != "SHIELD_VIO_FAILURE_V2":
-        raise ValueError("public V2 canonical builder requires SHIELD_VIO_FAILURE_V2")
+    if definition.schema_version not in {"SHIELD_VIO_FAILURE_V2", "SHIELD_VIO_FAILURE_V3"}:
+        raise ValueError("canonical builder requires a supported primary failure definition")
+    if definition.schema_version == "SHIELD_VIO_FAILURE_V3" and evidence_level != "PUBLIC_DATASET_DEVELOPMENT" and evidence_level != "FIXTURE_INTEGRATION_TEST":
+        raise ValueError("V3 is development-only")
 
     observable_table = build_primary_observables(
         source,
@@ -417,6 +419,7 @@ def build_public_v2_prediction_artifacts(
         "seed": seed,
         "health_schema_version": samples[0].schema_version,
         "failure_definition_id": definition.schema_version,
+        "alignment_prefix_seconds": definition.alignment_prefix_seconds,
         "failure_config_sha256": _sha256(failure_config_path),
         "prediction_horizons_seconds": horizons,
         "samples": len(samples),
