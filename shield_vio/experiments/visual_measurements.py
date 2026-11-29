@@ -53,6 +53,24 @@ class LinearVisualMeasurement:
         return self.inlier_count / self.correspondence_count
 
 
+@dataclass(frozen=True)
+class RelativePoseMeasurement:
+    """Relative body pose in the previous body frame."""
+
+    translation: np.ndarray
+    rotation: np.ndarray
+    measurement_covariance: np.ndarray
+    detected_features: int = 0
+    tracked_features: int = 0
+    correspondence_count: int = 0
+    inlier_count: int = 0
+    status: str = "accepted"
+
+    @property
+    def inlier_ratio(self) -> float | None:
+        return self.inlier_count / self.correspondence_count if self.correspondence_count else None
+
+
 @runtime_checkable
 class VisualMeasurementProvider(Protocol):
     """Produce an optional visual constraint at a synchronized camera frame."""
@@ -65,5 +83,5 @@ class VisualMeasurementProvider(Protocol):
         self,
         packet: SynchronizedFrame,
         state: EstimatorState,
-    ) -> LinearVisualMeasurement | None:
+    ) -> LinearVisualMeasurement | RelativePoseMeasurement | None:
         """Return a constraint or ``None`` when no update should be attempted."""

@@ -5,15 +5,17 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from shield_vio.backends.base import EstimatorState
+from shield_vio.backends.correlation_aware_eskf import CorrelationAwareESKFBackend
 from shield_vio.datasets.euroc import CameraFrame, ImuSample, SynchronizedFrame
 from shield_vio.experiments.euroc_runner import (
     evaluate_run_artifacts,
     load_runner_trajectory,
     run_synchronized_frames,
 )
-from shield_vio.experiments.visual_measurements import LinearVisualMeasurement
+from shield_vio.experiments.visual_measurements import LinearVisualMeasurement, RelativePoseMeasurement
 
 
 def _sample(timestamp_ns: int) -> ImuSample:
@@ -227,3 +229,39 @@ def test_evaluate_run_artifacts_preserves_late_start_timestamp_alignment(
     assert metrics["associated_samples"] == 3
     assert metrics["ate_rmse_m"] < 1e-12
     assert metrics["rpe_translation_rmse_m"] < 1e-12
+
+
+class _RelativeProvider:
+    name = "fixture_relative_pose"
+    relative_pose = True
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def measure(self, packet, state):
+        self.calls += 1
+        if self.calls == 1:
+            return None
+        return RelativePoseMeasurement(np.zeros(3), np.eye(3), np.eye(6) * 0.01)
+
+
+def test_runner_relative_backend_clones_and_fuses(tmp_path: Path) -> None:
+    output = tmp_path / "relative"
+    backend = CorrelationAwareESKFBackend()
+    summary = run_synchronized_frames(
+        _packets(tmp_path), output, backend=backend, visual_provider=_RelativeProvider()
+    )
+    assert summary.backend == "correlation_aware_eskf"
+    assert summary.visual_measurements == 1
+    assert backend.joint_covariance().shape == (21, 21)
+    with (output / "visual_updates.csv").open(encoding="utf-8") as stream:
+        rows = list(csv.DictReader(stream))
+    assert rows[0]["status"] == "accepted"
+    assert float(rows[0]["innovation_nis"]) == pytest.approx(0.0)
+
+
+def test_relative_backend_requires_compatible_provider(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="relative pose provider"):
+        run_synchronized_frames(
+            _packets(tmp_path), tmp_path / "invalid", backend=CorrelationAwareESKFBackend()
+        )

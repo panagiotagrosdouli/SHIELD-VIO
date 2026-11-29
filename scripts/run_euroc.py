@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from shield_vio.backends.eskf import ESKFBackend
+from shield_vio.backends.correlation_aware_eskf import CorrelationAwareESKFBackend
 from shield_vio.datasets.calibration import CameraCalibration, load_camera_calibration
 from shield_vio.experiments.euroc_runner import run_euroc_sequence
 from shield_vio.experiments.opencv_visual_provider import (
@@ -35,6 +36,7 @@ def build_stereo_pnp_provider(
     *,
     position_std_m: float = 0.08,
     rotation_std_rad: float = 0.04,
+    relative_pose: bool = False,
 ) -> StereoPnPVisualProvider:
     """Build the metric stereo-PnP provider from EuRoC cam0/cam1 calibration files."""
     calibration_root = sequence_root / "mav0"
@@ -61,6 +63,7 @@ def build_stereo_pnp_provider(
         left.transform_body_sensor,
         position_std_m=position_std_m,
         rotation_std_rad=rotation_std_rad,
+        relative_pose=relative_pose,
     )
 
 
@@ -88,7 +91,10 @@ def main() -> None:
     parser.add_argument("--with-scale", action="store_true", help="Use Sim(3) instead of SE(3) alignment")
     parser.add_argument("--stereo-position-std-m", type=float, default=0.08, help="Stereo pose position residual standard deviation in meters")
     parser.add_argument("--stereo-rotation-std-rad", type=float, default=0.04, help="Stereo pose rotation residual standard deviation in radians")
+    parser.add_argument('--correlation-aware', action='store_true', help='Experimental relative-pose stereo ESKF')
     args = parser.parse_args()
+    if args.correlation_aware and not args.stereo_pnp:
+        parser.error('--correlation-aware requires --stereo-pnp')
 
     visual_provider = None
     if args.opencv_rotation:
@@ -112,6 +118,7 @@ def main() -> None:
             args.sequence_root,
             position_std_m=args.stereo_position_std_m,
             rotation_std_rad=args.stereo_rotation_std_rad,
+            relative_pose=args.correlation_aware,
         )
 
     backend = (
@@ -119,6 +126,8 @@ def main() -> None:
         if args.initial_gyro_bias_std_rps is None
         else ESKFBackend(initial_gyro_bias_std_rps=args.initial_gyro_bias_std_rps)
     )
+    if args.correlation_aware:
+        backend = CorrelationAwareESKFBackend(initial_gyro_bias_std_rps=args.initial_gyro_bias_std_rps)
     summary = run_euroc_sequence(
         args.sequence_root,
         args.output,

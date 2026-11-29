@@ -10,6 +10,7 @@ from shield_vio.backends.base import EstimatorState
 from shield_vio.experiments.stereo_pnp_visual_provider import (
     _load_matching_cam1_image,
     build_metric_pose_measurement,
+    relative_body_transform,
 )
 from shield_vio.vision.stereo_pnp import MetricPnPResult
 
@@ -148,3 +149,21 @@ def test_cam1_image_association_rejects_large_timestamp_gap(tmp_path) -> None:
 
     with pytest.raises(ValueError, match="nearest cam1 image differs"):
         _load_matching_cam1_image(packet)
+
+
+def test_relative_body_transform_respects_camera_extrinsics() -> None:
+    extrinsic = np.eye(4)
+    extrinsic[:3, 3] = [0.2, 0.1, 0.0]
+    angle = 0.3
+    rotation = np.array([
+        [np.cos(angle), -np.sin(angle), 0.0],
+        [np.sin(angle), np.cos(angle), 0.0],
+        [0.0, 0.0, 1.0],
+    ])
+    motion = _motion(rotation, np.array([-0.5, 0.2, 0.0]))
+    relative = relative_body_transform(motion, extrinsic)
+    np.testing.assert_allclose(relative[:3, :3], rotation.T)
+    expected = extrinsic[:3, 3] - rotation.T @ (
+        extrinsic[:3, 3] + motion.translation_current_previous_m
+    )
+    np.testing.assert_allclose(relative[:3, 3], expected)

@@ -306,6 +306,38 @@ jobs:
           PY
           fi
 
+      - name: Run experimental correlation-aware stereo ESKF
+        run: |
+          sequence=data/euroc/MH_01_easy
+          root=results/real_euroc/MH_01_easy
+          result="$root/correlation_aware_stereo"
+          if [[ -f "$root/stereo_pnp/metrics.json" ]]; then
+            python scripts/run_euroc.py "$sequence" \
+              --output "$result" \
+              --stereo-pnp --correlation-aware
+            python - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("results/real_euroc/MH_01_easy")
+          baseline = json.loads((root / "stereo_pnp/metrics.json").read_text())
+          candidate = json.loads((root / "correlation_aware_stereo/metrics.json").read_text())
+          comparison = {
+              "evidence_level": "PUBLIC_DATASET_DEVELOPMENT",
+              "confirmatory": False,
+              "baseline": baseline,
+              "candidate": candidate,
+              "timing_limitation": "Candidate uses latest propagated IMU pose within 10 ms of camera timestamp.",
+          }
+          (root / "correlation_aware_comparison.json").write_text(
+              json.dumps(comparison, indent=2, sort_keys=True) + "\n"
+          )
+          print(json.dumps(comparison, indent=2, sort_keys=True))
+          PY
+          else
+            echo "Skipping correlation-aware comparison: no calibrated stereo baseline."
+          fi
+
       - name: Audit stereo-PnP update and filter health
         run: |
           run_dir=results/real_euroc/MH_01_easy/stereo_pnp
