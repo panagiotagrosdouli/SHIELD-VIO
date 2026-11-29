@@ -152,6 +152,21 @@ def load_canonical_prediction_run(
         raise ValueError(f"estimator mismatch: {estimator!r} != {expected_estimator!r}")
     paper_split.assert_run_membership(dataset, sequence, requested_split)
 
+    if manifest.get("schema_version") == "SHIELD_VIO_PUBLIC_CANONICAL_V2":
+        if manifest.get("confirmatory") is not False or manifest.get("ground_truth_is_predictor") is not False:
+            raise ValueError("invalid canonical development provenance")
+        hashes = manifest.get("artifact_sha256", {})
+        for name in ("prediction_dataset.csv", "prediction_targets.csv", "failure_events.csv"):
+            if not hashes.get(name) or _sha256(path / name) != hashes[name]:
+                raise ValueError(f"canonical artifact checksum mismatch: {name}")
+        outer = _json(path / "manifest.json")
+        for name in ("dataset", "sequence", "estimator", "degradation_condition", "seed",
+                     "failure_config_sha256", "feature_schema_sha256", "artifact_sha256"):
+            if outer.get(name) != manifest.get(name):
+                raise ValueError(f"canonical manifest mismatch: {name}")
+        if outer.get("split") != requested_split or outer.get("test_partition_loaded") is not False:
+            raise ValueError("canonical development split provenance mismatch")
+
     feature_rows, feature_fields = _dict_rows(path / "prediction_dataset.csv")
     if feature_fields[0] != "timestamp_ns" or len(feature_fields) < 2:
         raise ValueError("prediction_dataset.csv must begin with timestamp_ns and contain features")
@@ -185,6 +200,9 @@ def load_canonical_prediction_run(
     if not np.array_equal(target_timestamps, timestamps):
         raise ValueError("prediction target timestamps must exactly match feature timestamps")
     target_column, eligible_column = _target_columns(target_fields, horizon_seconds)
+    if any(row[column] not in ("0", "1") for row in target_rows
+           for column in (target_column, eligible_column)):
+        raise ValueError("canonical targets and eligibility must be binary")
     labels = np.asarray([bool(int(row[target_column])) for row in target_rows], dtype=bool)
     eligible_mask = np.asarray(
         [bool(int(row[eligible_column])) for row in target_rows], dtype=bool
@@ -250,26 +268,49 @@ def load_development_runs(
     paper_split = load_paper_split(split_path)
     result: dict[str, tuple[CanonicalPredictionRun, ...]] = {}
     schema: tuple[str, ...] | None = None
+    failure_hash: str | None = None
     for partition in DEVELOPMENT_SPLITS:
         runs: list[CanonicalPredictionRun] = []
         for identity in _partition_identities(paper_split, partition, dataset):
-            run = load_canonical_prediction_run(
-                root / identity.sequence,
-                paper_split=paper_split,
-                requested_split=partition,
-                horizon_seconds=horizon_seconds,
-                expected_dataset=dataset,
-                expected_sequence=identity.sequence,
-                expected_estimator=estimator,
-            )
-            if schema is None:
-                schema = run.feature_names
-            elif run.feature_names != schema:
-                raise ValueError(
-                    f"feature schema mismatch for {run.dataset}/{run.sequence}; "
-                    "all development runs must use an identical ordered schema"
+            sequence_root = root / identity.sequence
+            if (sequence_root / "canonical_manifest.json").is_file():
+                paths = [sequence_root]
+            else:
+                paths = sorted(p.parent for p in sequence_root.glob("*/seed_*/canonical/canonical_manifest.json"))
+            if not paths:
+                raise ValueError(f"no canonical development runs for {identity.sequence}")
+            keys = set()
+            for path in paths:
+                run = load_canonical_prediction_run(
+                    path,
+                    paper_split=paper_split,
+                    requested_split=partition,
+                    horizon_seconds=horizon_seconds,
+                    expected_dataset=dataset,
+                    expected_sequence=identity.sequence,
+                    expected_estimator=estimator,
                 )
-            runs.append(run)
+                canonical_manifest = _json(path / "canonical_manifest.json")
+                if canonical_manifest.get("schema_version") == "SHIELD_VIO_PUBLIC_CANONICAL_V2":
+                    current_hash = canonical_manifest.get("failure_config_sha256")
+                    if not current_hash:
+                        raise ValueError("missing failure definition hash")
+                    if failure_hash is None:
+                        failure_hash = current_hash
+                    elif current_hash != failure_hash:
+                        raise ValueError("failure definition hash mismatch across development runs")
+                key = (run.degradation_condition, run.seed)
+                if key in keys:
+                    raise ValueError(f"duplicate run identity for {identity.sequence}: {key}")
+                keys.add(key)
+                if schema is None:
+                    schema = run.feature_names
+                elif run.feature_names != schema:
+                    raise ValueError(
+                        f"feature schema mismatch for {run.dataset}/{run.sequence}; "
+                        "all development runs must use an identical ordered schema"
+                    )
+                runs.append(run)
         result[partition] = tuple(runs)
     return result
 
@@ -460,8 +501,9 @@ def fit_development_bundle(
         partition_runs = runs[partition]
         pooled_x, pooled_y = _pooled_eligible(partition_runs)
         per_partition[partition] = {
-            "sequences": [run.sequence for run in partition_runs],
-            "sequence_count": len(partition_runs),
+            "sequences": sorted({run.sequence for run in partition_runs}),
+            "sequence_count": len({run.sequence for run in partition_runs}),
+            "run_count": len(partition_runs),
             "eligible_rows": int(len(pooled_y)),
             "positive_rows": int(np.sum(pooled_y)),
             "negative_rows": int(np.sum(~pooled_y)),
@@ -469,7 +511,9 @@ def fit_development_bundle(
             "input_evidence_levels": sorted({run.evidence_level for run in partition_runs}),
         }
         for run in partition_runs:
-            input_hashes[f"{partition}:{run.dataset}/{run.sequence}"] = _run_manifest_hash(run)
+            key = json.dumps([partition, run.dataset, run.sequence, run.estimator,
+                              run.degradation_condition, run.seed], separators=(",", ":"))
+            input_hashes[key] = _run_manifest_hash(run)
 
     manifest = {
         "schema_version": "SHIELD_VIO_PUBLIC_DEVELOPMENT_BUNDLE_V1",
