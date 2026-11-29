@@ -11,6 +11,7 @@ import numpy as np
 
 from shield_vio.backends.base import EstimatorBackend, EstimatorHealth, EstimatorState
 from shield_vio.backends.eskf import ESKFBackend
+from shield_vio.backends.correlation_aware_eskf import CorrelationAwareESKFBackend
 from shield_vio.datasets.euroc import (
     SynchronizedFrame,
     read_camera_frames,
@@ -23,7 +24,7 @@ from shield_vio.evaluation.euroc import (
     load_euroc_ground_truth,
 )
 from shield_vio.evaluation.metrics import ate, rpe
-from shield_vio.experiments.visual_measurements import VisualMeasurementProvider
+from shield_vio.experiments.visual_measurements import RelativePoseMeasurement, VisualMeasurementProvider
 
 
 @dataclass(frozen=True)
@@ -175,6 +176,9 @@ def run_synchronized_frames(
 
     estimator = backend or ESKFBackend()
     estimator.initialize(samples[0].timestamp_ns)
+    relative_mode = isinstance(estimator, CorrelationAwareESKFBackend)
+    if relative_mode and not getattr(visual_provider, 'relative_pose', False):
+        raise ValueError('Correlation-aware backend requires a relative pose provider')
     if gravity_alignment_window:
         if gravity_alignment_window < 10:
             raise ValueError("gravity_alignment_window must be >=10 or disabled")
@@ -205,14 +209,29 @@ def run_synchronized_frames(
             propagated += 1
 
         if visual_provider is not None:
+            if relative_mode:
+                lag_ns = packet.frame.timestamp_ns - estimator.snapshot().timestamp_ns
+                if not 0 <= lag_ns <= 10_000_000:
+                    raise ValueError('Relative pose camera/IMU timestamp lag exceeds 10 ms')
             measurement = visual_provider.measure(packet, estimator.snapshot())
             if measurement is not None:
-                estimator.process_visual_update(
-                    packet.frame.timestamp_ns,
-                    measurement.residual,
-                    measurement.measurement_matrix,
-                    measurement.measurement_covariance,
-                )
+                if isinstance(measurement, RelativePoseMeasurement):
+                    if not isinstance(estimator, CorrelationAwareESKFBackend):
+                        raise ValueError("Relative pose requires the correlation-aware backend")
+                    # Development approximation: use the latest propagated IMU pose.
+                    estimator.process_relative_pose(
+                        estimator.snapshot().timestamp_ns,
+                        measurement.translation,
+                        measurement.rotation,
+                        measurement.measurement_covariance,
+                    )
+                else:
+                    estimator.process_visual_update(
+                        packet.frame.timestamp_ns,
+                        measurement.residual,
+                        measurement.measurement_matrix,
+                        measurement.measurement_covariance,
+                    )
                 visual_count += 1
                 visual_rows.append(
                     [
@@ -231,6 +250,8 @@ def run_synchronized_frames(
             state_updated = getattr(visual_provider, "on_state_updated", None)
             if callable(state_updated):
                 state_updated(packet, estimator.snapshot())
+            if isinstance(estimator, CorrelationAwareESKFBackend):
+                estimator.clone_current_pose()
 
         trajectory_rows.append(_state_row(packet.frame.timestamp_ns, estimator.snapshot()))
         health_rows.append(_health_row(packet.frame.timestamp_ns, estimator.health()))
