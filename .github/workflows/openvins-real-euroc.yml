@@ -6,6 +6,8 @@ on:
     paths:
       - 'shield_vio/experiments/openvins_adapter.py'
       - 'scripts/import_openvins_run.py'
+      - 'scripts/audit_alignment_sensitivity.py'
+      - 'shield_vio/evaluation/primary_observables.py'
       - 'scripts/rewrite_euroc_imu_bag.py'
       - 'scripts/materialize_euroc_degradation.py'
       - 'shield_vio/datasets/euroc_degradation.py'
@@ -415,6 +417,19 @@ jobs:
           python scripts/audit_development_targets.py \
             results/openvins/MH_01_easy/canonical_v2 "$root/canonical_v2" \
             --output results/openvins/MH_01_easy/paired_target_audit.json
+
+      - name: Compare global and fixed-prefix failure timing
+        run: |
+          set -euo pipefail
+          root=results/openvins/MH_01_easy
+          python -m scripts.audit_alignment_sensitivity \
+            --run-dir "$root/imported" --sequence-root data/euroc/MH_01_easy \
+            --output "$root/alignment_diagnostic.json" \
+            --prefix-end-s 60 --injection-start-s 80
+          python -m scripts.audit_alignment_sensitivity \
+            --run-dir "$root/degraded/imported" --sequence-root data/degraded/MH_01_easy \
+            --output "$root/degraded/alignment_diagnostic.json" \
+            --prefix-end-s 60 --injection-start-s 80
 
       - name: Upload OpenVINS development smoke artifacts
         uses: actions/upload-artifact@v4
