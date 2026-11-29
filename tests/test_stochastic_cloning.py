@@ -8,6 +8,8 @@ from shield_vio.estimation.stochastic_cloning import (
     cloned_linear_update,
     propagate_cloned_covariance,
     relative_position_model,
+    relative_pose_residual,
+    reset_cloned_covariance,
 )
 
 
@@ -48,3 +50,41 @@ def test_relative_position_clone_attitude_jacobian() -> None:
             position, clone, rotation @ quat_to_rot(small_angle_quat(-delta))
         )
         np.testing.assert_allclose((plus - minus) / (2 * eps), h[:, 18 + i], atol=1e-8)
+
+
+def test_relative_pose_jacobian_at_nonzero_rotation_residual() -> None:
+    p = np.array([1.2, -0.4, 0.7])
+    pc = np.array([0.2, 0.1, -0.5])
+    rotation = quat_to_rot(small_angle_quat(np.array([0.3, -0.2, 0.1])))
+    clone = quat_to_rot(small_angle_quat(np.array([-0.2, 0.4, 0.1])))
+    measured = quat_to_rot(small_angle_quat(np.array([0.1, 0.2, -0.3])))
+    translation = np.array([0.8, 0.2, 0.5])
+    _, h = relative_pose_residual(p, rotation, pc, clone, translation, measured)
+    eps = 1e-5
+    for column in (0, 1, 2, 6, 7, 8, 15, 16, 17, 18, 19, 20):
+        def residual(sign: float) -> np.ndarray:
+            dx = np.eye(21)[column] * eps * sign
+            result, _ = relative_pose_residual(
+                p + dx[:3],
+                rotation @ quat_to_rot(small_angle_quat(dx[6:9])),
+                pc + dx[15:18],
+                clone @ quat_to_rot(small_angle_quat(dx[18:21])),
+                translation,
+                measured,
+            )
+            return result
+
+        numerical = (residual(-1.0) - residual(1.0)) / (2 * eps)
+        np.testing.assert_allclose(numerical, h[:, column], atol=1e-7)
+
+
+def test_joint_reset_preserves_psd_and_transports_cross_blocks() -> None:
+    p = clone_pose_covariance(np.eye(15))
+    dx = np.zeros(21)
+    np.testing.assert_allclose(reset_cloned_covariance(p, dx), p)
+    dx[6:9] = [0.2, -0.1, 0.3]
+    dx[18:21] = [-0.1, 0.2, 0.1]
+    result = reset_cloned_covariance(p, dx)
+    np.testing.assert_allclose(result, result.T, atol=1e-12)
+    assert np.linalg.eigvalsh(result).min() >= -1e-12
+    assert not np.allclose(result[6:9, 18:21], p[6:9, 18:21])
