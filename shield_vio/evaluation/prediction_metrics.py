@@ -67,6 +67,7 @@ def event_detection_summary(
     events: FailureEventIndex,
     *,
     warning_horizon_seconds: float,
+    eligible_mask: np.ndarray | None = None,
 ) -> EventDetectionSummary:
     """Score alert onsets once per failure event and normalize false alerts by time."""
 
@@ -77,7 +78,14 @@ def event_detection_summary(
     if len(events.active_mask) != len(timestamps) or warning_horizon_seconds <= 0:
         raise ValueError("events and warning horizon must be valid")
 
-    rising = alerts & ~np.r_[False, alerts[:-1]]
+    eligible = ~events.active_mask
+    if eligible_mask is not None:
+        mask = np.asarray(eligible_mask, dtype=bool)
+        if mask.shape != timestamps.shape:
+            raise ValueError("eligibility mask must align with timestamps")
+        eligible = eligible & mask
+    # Preserve actual alert transitions: censoring must not manufacture a new onset.
+    rising = alerts & ~np.r_[False, alerts[:-1]] & eligible
     alert_indices = np.flatnonzero(rising)
     assigned: set[int] = set()
     lead_times: list[float] = []
@@ -103,7 +111,7 @@ def event_detection_summary(
     recall = detected / event_count if event_count else 0.0
     f1 = 2.0 * precision * recall / (precision + recall) if precision + recall else 0.0
     intervals_s = np.diff(timestamps).astype(float) * 1e-9
-    eligible_seconds = float(np.sum(intervals_s[~events.active_mask[:-1]]))
+    eligible_seconds = float(np.sum(intervals_s[eligible[:-1]]))
     false_per_minute = false_alerts / (eligible_seconds / 60.0) if eligible_seconds > 0 else 0.0
     return EventDetectionSummary(
         event_count=event_count,
