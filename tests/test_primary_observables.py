@@ -311,3 +311,31 @@ def test_fixed_prefix_alignment_is_invariant_to_future_drift(tmp_path: Path):
     )
     assert not np.any(changed.observable["position_error_m"][changed.timestamps_ns <= cutoff])
     assert changed.values["position_error_m"][-1] > 900
+
+
+def test_v3_protocol_prefix_is_enforced(tmp_path: Path):
+    from dataclasses import replace
+
+    run, sequence = _fixture(tmp_path)
+    definition = replace(
+        _v2_definition(), schema_version="SHIELD_VIO_FAILURE_V3",
+        alignment_prefix_seconds=1.5,
+    )
+    table = build_primary_observables(run, sequence, failure_definition=definition)
+    cutoff = int(table.timestamps_ns[0]) + 1_500_000_000
+    assert not np.any(table.observable["position_error_m"][table.timestamps_ns <= cutoff])
+    assert np.any(table.observable["position_error_m"][table.timestamps_ns > cutoff])
+    with pytest.raises(ValueError, match="cannot override"):
+        build_primary_observables(
+            run, sequence, failure_definition=definition,
+            diagnostic_alignment_end_ns=cutoff,
+        )
+
+
+def test_v3_requires_versioned_positive_prefix():
+    from dataclasses import replace
+
+    with pytest.raises(ValueError, match="positive alignment prefix"):
+        replace(_v2_definition(), schema_version="SHIELD_VIO_FAILURE_V3")
+    with pytest.raises(ValueError, match="requires V3"):
+        replace(_v2_definition(), alignment_prefix_seconds=15.0)
