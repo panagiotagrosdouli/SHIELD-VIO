@@ -236,3 +236,23 @@ Counts apply separately to each frozen horizon (0.5, 1, 2, 3, 5 s); they are not
 **Disposition:** estimator accuracy and real-data discrimination remain RED. The pilot verifies execution and artifact production, not predictive utility. The identical failure events are consistent with pre-existing estimator failure; the exact onset relative to injection must be verified from the event timestamps. No binary predictor is fitted from this single-class corpus.
 
 PR #135 adds a matched ROS1/ASL IMU perturbation path for pinned OpenVINS, using a clean replay and a seeded noise episode at 80–100 s. CI passed, but real execution [46284827249](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46284827249) was still in progress at this snapshot. The external estimator's previously reported clean ATE is approximately 0.09214 m on its own evaluation interval, not a directly matched comparison against the internal ESKF. No positive degraded OpenVINS labels are yet established. Frozen failure criteria and held-out splits remain unchanged; H1–H5 are unvalidated.
+
+
+## Matched OpenVINS degradation and alignment sensitivity (2026-11-29)
+
+The pinned OpenVINS clean/degraded pilot [46284827249](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46284827249) succeeded (artifact 15320267106, SHA-256 `645c27a6c8671ad1618b342199f7aea320fd77c6a591faa923e7430d1bbe6b84`). Both runs use MH_01_easy, a verified ROS1 bag, and OpenVINS revision `69488123ed9362dd44b6f28e7f4680abbff1442b`. The noise episode (severity 0.6, seed 42) changed 4,000 IMU samples during 80–100 s from first IMU timestamp. Both runs exported 2,783 samples and 80 causal features. Under frozen V2, the clean replay has no event and the degraded replay has one event; at the 2 s horizon, clean has 2,701 negatives and zero positives, degraded has ten positives and zero negatives. Condition and class are confounded; no predictor is fitted.
+
+PRs #137–138 introduced a non-training alignment diagnostic. Real run [46287795740](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46287795740) succeeded; artifact [15321218443](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46287795740/artifacts/15321218443), SHA-256 `cd1a302b662de53378087544bc52728dc6dfda57e98402bf273b97005c38af1e`. The diagnostic fit SE(3) using only ground-truth-associated poses up to 60 s from first IMU sample, then scored after that cutoff.
+
+| Condition / alignment | Event onset (s) | Event offset (s) | 2 s positive windows | 2 s negative windows |
+|---|---:|---:|---:|---:|
+| Clean / global | none | none | 0 | 2701 |
+| Clean / fixed prefix | none | none | 0 | 2420 |
+| Noise / global | 46.455 | 182.955 | 10 | 0 |
+| Noise / fixed prefix | 84.955 | 182.955 | 40 | 459 |
+
+The global onset precedes injection by 33.545 s; the fixed-prefix onset follows injection by 4.955 s. Degraded fixed-prefix positive counts across 0.5, 1, 2, 3, 5 s are 10, 20, 40, 60, 100; corresponding negatives are 489, 479, 459, 439, 399. These are correlated windows, not independent events. The reported offset is the event-table endpoint and does not establish recovery.
+
+**Interpretation:** this pilot provides evidence that full-trajectory alignment can distort temporal failure labels. The two diagnostic methods also differ in scored interval, so the comparison does not isolate alignment from censoring; repeat with a matched post-prefix interval, and audit pre-injection trajectory consistency and individual failure criteria. Ground truth remains offline-only.
+
+PR #139 proposes a separate development V3 protocol: 15 s fixed prefix from the first exported estimator frame, independent of injection metadata, with the fit interval excluded. This is a post-development amendment, not the same cutoff used in the diagnostic. CI [46289604415](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46289604415) and development smoke [46289604362](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46289604362) passed; actual V3 OpenVINS validation [46289604416](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46289604416) was pending at this snapshot. V2 remains reproducible. No confirmatory protocol change, test access, predictor fitting, or H1–H5 validation is claimed. Freeze any amended protocol only after independent development checks and before held-out testing.
