@@ -11,7 +11,7 @@ import numpy as np
 
 from shield_vio.backends.base import EstimatorState
 from shield_vio.datasets.euroc import SynchronizedFrame
-from shield_vio.experiments.visual_measurements import LinearVisualMeasurement
+from shield_vio.experiments.visual_measurements import LinearVisualMeasurement, RelativePoseMeasurement
 from shield_vio.vision.stereo_pnp import MetricPnPResult, StereoLandmarks, StereoPnPFrontend
 
 
@@ -28,6 +28,7 @@ class StereoPnPVisualProvider:
         max_reprojection_rmse_px: float = 2.5,
         position_std_m: float = 0.08,
         rotation_std_rad: float = 0.04,
+        relative_pose: bool = False,
     ) -> None:
         transform = np.asarray(transform_body_camera, dtype=float)
         if transform.shape != (4, 4) or not np.all(np.isfinite(transform)):
@@ -41,6 +42,7 @@ class StereoPnPVisualProvider:
             raise ValueError("invalid PnP acceptance thresholds")
         if position_std_m <= 0 or rotation_std_rad <= 0:
             raise ValueError("measurement standard deviations must be positive")
+        self.relative_pose = relative_pose
         self.frontend = frontend
         self.transform_body_camera = transform.copy()
         self.right_image_loader = right_image_loader or _load_matching_cam1_image
@@ -53,13 +55,13 @@ class StereoPnPVisualProvider:
 
     @property
     def name(self) -> str:
-        return "opencv_stereo_pnp_metric_pose"
+        return "opencv_stereo_pnp_relative_pose" if self.relative_pose else "opencv_stereo_pnp_metric_pose"
 
     def measure(
         self,
         packet: SynchronizedFrame,
         state: EstimatorState,
-    ) -> LinearVisualMeasurement | None:
+    ) -> LinearVisualMeasurement | RelativePoseMeasurement | None:
         left = cv2.imread(str(Path(packet.frame.image_path)), cv2.IMREAD_GRAYSCALE)
         if left is None:
             raise FileNotFoundError(packet.frame.image_path)
@@ -82,6 +84,19 @@ class StereoPnPVisualProvider:
         if motion.reprojection_rmse_px > self.max_reprojection_rmse_px:
             return None
 
+        if self.relative_pose:
+            transform = relative_body_transform(motion, self.transform_body_camera)
+            return RelativePoseMeasurement(
+                translation=transform[:3, 3],
+                rotation=transform[:3, :3],
+                measurement_covariance=np.diag(
+                    [self.position_std_m**2] * 3 + [self.rotation_std_rad**2] * 3
+                ),
+                detected_features=current_landmarks.stereo_match_count,
+                tracked_features=motion.correspondence_count,
+                correspondence_count=motion.correspondence_count,
+                inlier_count=motion.inlier_count,
+            )
         measurement = build_metric_pose_measurement(
             state,
             previous_world_body,
@@ -106,6 +121,17 @@ class StereoPnPVisualProvider:
     ) -> None:
         """Cache the posterior body pose after this frame's visual update."""
         self._previous_world_body = _state_world_body(state)
+
+
+def relative_body_transform(
+    motion: MetricPnPResult, transform_body_camera: np.ndarray
+) -> np.ndarray:
+    """Map current body coordinates into previous body coordinates."""
+    camera_motion = np.eye(4)
+    camera_motion[:3, :3] = motion.rotation_current_previous
+    camera_motion[:3, 3] = motion.translation_current_previous_m
+    extrinsic = np.asarray(transform_body_camera, dtype=float)
+    return extrinsic @ np.linalg.inv(camera_motion) @ np.linalg.inv(extrinsic)
 
 
 def _rotation_residual_jacobian(
