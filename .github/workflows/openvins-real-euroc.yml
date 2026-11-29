@@ -6,6 +6,10 @@ on:
     paths:
       - 'shield_vio/experiments/openvins_adapter.py'
       - 'scripts/import_openvins_run.py'
+      - 'scripts/rewrite_euroc_imu_bag.py'
+      - 'scripts/materialize_euroc_degradation.py'
+      - 'shield_vio/datasets/euroc_degradation.py'
+      - 'tests/test_rewrite_euroc_imu_bag.py'
       - 'configs/paper/openvins_adapter_v1.yaml'
       - 'configs/paper/openvins_euroc_smoke_v1.yaml'
       - 'configs/paper/failure_primary_v2.yaml'
@@ -322,6 +326,95 @@ jobs:
           )
           print(json.dumps(report, indent=2, sort_keys=True))
           PY
+
+      - name: Materialize matched degraded sensor inputs
+        run: |
+          set -euo pipefail
+          mkdir -p results/openvins/MH_01_easy/degraded
+          python scripts/materialize_euroc_degradation.py data/euroc/MH_01_easy \
+            --output data/degraded/MH_01_easy --kind imu_noise \
+            --start-s 80 --duration-s 20 --severity 0.6 --seed 42
+          cp data/degraded/MH_01_easy/degradation_receipt.json results/openvins/MH_01_easy/degraded/
+          python scripts/rewrite_euroc_imu_bag.py data/openvins/MH_01_easy.bag \
+            --output data/openvins/MH_01_easy_degraded.bag \
+            --sequence-root data/degraded/MH_01_easy \
+            --receipt results/openvins/MH_01_easy/degraded/bag_receipt.json
+
+      - name: Run pinned OpenVINS with degraded IMU stream
+        run: |
+          set -euo pipefail
+          mkdir -p results/openvins/MH_01_easy/degraded/raw
+          # Runtime dependency installation requires root inside the fresh container.
+          docker run --rm \
+            --user 0:0 \
+            --entrypoint /bin/bash \
+            -e OPENVINS_REVISION="$OPENVINS_REVISION" \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            shield-vio-openvins:runtime \
+            -c '
+              set -eo pipefail
+              test "$(id -u)" -eq 0 || { echo "Runtime container must execute as root" >&2; exit 1; }
+              # ROS Noetic setup scripts reference environment variables that may be
+              # unset (including ROS_MASTER_URI). Source them before enabling nounset.
+              export ROS_MASTER_URI=http://localhost:11311
+              source /opt/ros/noetic/setup.bash
+              # The image was committed after the successful build-time
+              # dependency installation; no runtime apt operations are needed.
+              source /workspace/.cache/openvins_noetic_ws/devel/setup.bash
+              set -u
+              executable=/workspace/.cache/openvins_noetic_ws/devel/lib/ov_msckf/ros1_serial_msckf
+              ldd "$executable" | tee /tmp/openvins-runtime-ldd.txt
+              if grep -q "not found" /tmp/openvins-runtime-ldd.txt; then
+                echo "OpenVINS runtime dependencies unresolved" >&2
+                exit 1
+              fi
+              roscore >/tmp/openvins-roscore.log 2>&1 &
+              roscore_pid=$!
+              trap "kill $roscore_pid >/dev/null 2>&1 || true" EXIT
+              for _ in $(seq 1 30); do
+                if rosparam list >/dev/null 2>&1; then break; fi
+                sleep 1
+              done
+              rosparam list >/dev/null
+              cfg=/workspace/.cache/openvins_noetic_ws/src/open_vins/config/euroc_mav/estimator_config.yaml
+              bag=/workspace/data/openvins/MH_01_easy_degraded.bag
+              out=/workspace/results/openvins/MH_01_easy/degraded/raw
+              rosrun ov_msckf ros1_serial_msckf "$cfg" \
+                __name:=ros1_serial_msckf \
+                _path_bag:="$bag" \
+                _bag_start:=40.0 \
+                _bag_durr:=-1.0 \
+                _use_stereo:=true \
+                _max_cameras:=2 \
+                _save_total_state:=true \
+                _filepath_est:="$out/state_estimate.txt" \
+                _filepath_std:="$out/state_deviation.txt" \
+                _verbosity:=INFO
+              test -s "$out/state_estimate.txt"
+              test -s "$out/state_deviation.txt"
+              test "$(grep -vc "^#" "$out/state_estimate.txt")" -gt 10
+              test "$(grep -vc "^#" "$out/state_deviation.txt")" -gt 10
+            '
+
+      - name: Import and label degraded OpenVINS replay
+        run: |
+          set -euo pipefail
+          root=results/openvins/MH_01_easy/degraded
+          python scripts/import_openvins_run.py \
+            --estimate "$root/raw/state_estimate.txt" \
+            --deviation "$root/raw/state_deviation.txt" \
+            --sequence-root data/degraded/MH_01_easy \
+            --output "$root/imported" \
+            --adapter-config configs/paper/openvins_adapter_v1.yaml
+          python scripts/build_public_v2_canonical.py \
+            --run-dir "$root/imported" --sequence-root data/degraded/MH_01_easy \
+            --output "$root/canonical_v2" --dataset euroc --sequence MH_01_easy \
+            --estimator openvins --split train \
+            --degradation-condition imu_noise_severity_0.6_start_80.0_duration_20.0 --seed 42
+          python scripts/audit_development_targets.py \
+            results/openvins/MH_01_easy/canonical_v2 "$root/canonical_v2" \
+            --output results/openvins/MH_01_easy/paired_target_audit.json
 
       - name: Upload OpenVINS development smoke artifacts
         uses: actions/upload-artifact@v4
