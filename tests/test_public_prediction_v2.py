@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from shield_vio.experiments.public_prediction_v2 import (
+    _build_deployable_health_samples,
     build_public_v2_prediction_artifacts,
 )
 
@@ -246,3 +247,28 @@ def test_public_v2_feature_sources_are_causal(tmp_path: Path) -> None:
         assert "future" in str(exc)
     else:
         raise AssertionError("future estimator state timestamp was not rejected")
+
+
+def test_internal_visual_update_statuses_reset_successful_update_age(tmp_path: Path) -> None:
+    run, sequence = _fixture(tmp_path)
+    _write_csv(
+        run / "visual_updates.csv",
+        ["frame_timestamp_ns", "status", "tracked_features", "inlier_ratio"],
+        [
+            [1_500_000_000, "rotation_update", 25, 0.8],
+            [2_000_000_000, "rejected", 10, 0.1],
+            [3_000_000_000, "stereo_pnp_pose_update", 30, 0.9],
+            [3_500_000_000, "measurement", 20, 0.8],
+            [4_000_000_000, "accepted", 20, 0.8],
+        ],
+    )
+    samples = _build_deployable_health_samples(
+        run, sequence, sequence="MH_01_easy", estimator="internal_eskf"
+    )
+    assert not samples[0].estimator.seconds_since_last_successful_update.valid
+    for index in (1, 4, 5, 6):
+        assert samples[index].estimator.visual_update_accepted.value is True
+        assert samples[index].estimator.seconds_since_last_successful_update.value == 0.0
+    for index, age in ((2, 0.5), (3, 1.0), (7, 0.5)):
+        assert samples[index].estimator.visual_update_accepted.value is False
+        assert samples[index].estimator.seconds_since_last_successful_update.value == age

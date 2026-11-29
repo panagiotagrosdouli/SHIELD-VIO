@@ -149,7 +149,8 @@ def _build_deployable_health_samples(
             )
         else:
             status = str(visual_row.get("status", "")).strip().lower()
-            is_accepted = status == "accepted"
+            # Internal runner records the provider status after fusion succeeds.
+            is_accepted = status in {"accepted", "rotation_update", "stereo_pnp_pose_update", "measurement"}
             visual_update_available = HealthValue(True, True, int(timestamp))
             tracked = _health_value(
                 visual_row.get("tracked_features"),
