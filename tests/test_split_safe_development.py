@@ -11,6 +11,7 @@ from shield_vio.datasets.splits import load_paper_split
 from shield_vio.experiments.split_safe_development import (
     fit_development_bundle,
     load_canonical_prediction_run,
+    load_development_runs,
 )
 
 
@@ -177,4 +178,43 @@ def test_fit_development_bundle_rejects_sequence_in_wrong_split(tmp_path: Path) 
             tmp_path / "bundle",
             horizon_seconds=2.0,
             logistic_iterations=100,
+        )
+
+
+def test_multi_run_development_preserves_run_identity(tmp_path: Path) -> None:
+    split_path = tmp_path / "splits.yaml"
+    _write_split(split_path)
+    artifacts = tmp_path / "artifacts"
+    for condition in ("clean", "imu_noise"):
+        parent = artifacts / "train_seq" / condition / "seed_0"
+        run = _write_run(parent, "train_seq")
+        canonical = parent / "canonical"
+        run.rename(canonical)
+        manifest_path = canonical / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["degradation_condition"] = condition
+        manifest_path.write_text(json.dumps(manifest))
+    _write_run(artifacts, "cal_seq")
+    _write_run(artifacts, "val_seq")
+    runs = load_development_runs(
+        artifacts, split_path, dataset="euroc", estimator="internal_eskf",
+        horizon_seconds=2.0,
+    )
+    assert len(runs["train"]) == 2
+    assert {run.degradation_condition for run in runs["train"]} == {"clean", "imu_noise"}
+    report = fit_development_bundle(
+        artifacts, split_path, tmp_path / "bundle", logistic_iterations=100,
+    )
+    assert report["partitions"]["train"]["run_count"] == 2
+    assert report["partitions"]["train"]["sequence_count"] == 1
+    assert len(report["input_manifest_sha256"]) == 4
+
+    duplicate = artifacts / "train_seq" / "imu_noise" / "seed_0" / "canonical" / "manifest.json"
+    manifest = json.loads(duplicate.read_text())
+    manifest["degradation_condition"] = "clean"
+    duplicate.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="duplicate run identity"):
+        load_development_runs(
+            artifacts, split_path, dataset="euroc", estimator="internal_eskf",
+            horizon_seconds=2.0,
         )
