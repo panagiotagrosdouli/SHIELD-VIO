@@ -5,6 +5,7 @@ right-multiplicative body attitude error (6D). No runner integration yet.
 """
 from __future__ import annotations
 
+import cv2
 import numpy as np
 
 from shield_vio.core.math import skew
@@ -66,3 +67,66 @@ def cloned_linear_update(
     a = np.eye(21) - k @ h
     posterior = a @ p @ a.T + k @ v @ k.T
     return k @ r, (posterior + posterior.T) / 2, float(r @ np.linalg.solve(s, r))
+
+
+def _so3_right_jacobian(vector: np.ndarray) -> np.ndarray:
+    """Right Jacobian of Exp, stable for small correction angles."""
+    angle = float(np.linalg.norm(vector))
+    a = skew(vector)
+    if angle < 1e-4:
+        return np.eye(3) - (0.5 - angle**2 / 24) * a + (1 / 6 - angle**2 / 120) * (a @ a)
+    return (
+        np.eye(3)
+        - (1 - np.cos(angle)) / angle**2 * a
+        + (angle - np.sin(angle)) / angle**3 * (a @ a)
+    )
+
+
+def relative_pose_residual(
+    position: np.ndarray,
+    rotation: np.ndarray,
+    clone_position: np.ndarray,
+    clone_rotation: np.ndarray,
+    measured_translation: np.ndarray,
+    measured_rotation: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """6D residual and negative residual derivative for right attitude errors.
+
+    Measurement translation is in the clone body frame; rotation maps the
+    current body frame into the clone body frame. Rotation noise is expressed
+    in the log-residual tangent coordinates. The log branch near pi is excluded.
+    """
+    translation, h_translation = relative_position_model(
+        position, clone_position, clone_rotation
+    )
+    relative_rotation = clone_rotation.T @ rotation
+    error_rotation = relative_rotation.T @ measured_rotation
+    error, _ = cv2.Rodrigues(error_rotation)
+    error = error.reshape(3)
+    if np.linalg.norm(error) >= np.pi - 1e-5:
+        raise ValueError("relative rotation residual too close to log branch cut")
+    # Log(Exp(-eta) Exp(error)) has derivative -J_l(error)^-1 eta.
+    left_inverse = np.linalg.solve(_so3_right_jacobian(-error), np.eye(3))
+    h_rotation = np.zeros((3, 21))
+    h_rotation[:, 6:9] = left_inverse
+    h_rotation[:, 18:21] = -left_inverse @ relative_rotation.T
+    return (
+        np.r_[measured_translation - translation, error],
+        np.vstack((h_translation, h_rotation)),
+    )
+
+
+def reset_cloned_covariance(covariance: np.ndarray, correction: np.ndarray) -> np.ndarray:
+    """Transport joint covariance after right-multiplicative attitude injection.
+
+    Additive position, velocity and bias errors retain identity reset blocks.
+    """
+    p = np.asarray(covariance, dtype=float)
+    dx = np.asarray(correction, dtype=float)
+    if p.shape != (21, 21) or dx.shape != (21,):
+        raise ValueError("invalid cloned reset dimensions")
+    g = np.eye(21)
+    for start in (6, 18):
+        g[start:start + 3, start:start + 3] = _so3_right_jacobian(dx[start:start + 3])
+    result = g @ p @ g.T
+    return (result + result.T) / 2
