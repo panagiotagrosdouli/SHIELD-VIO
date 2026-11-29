@@ -331,7 +331,7 @@ def _pooled_eligible(
 
 def _eligible_seconds(run: CanonicalPredictionRun) -> float:
     intervals_s = np.diff(run.timestamps_ns).astype(float) * 1e-9
-    return float(np.sum(intervals_s[~run.events.active_mask[:-1]]))
+    return float(np.sum(intervals_s[(run.eligible_mask & ~run.events.active_mask)[:-1]]))
 
 
 def grouped_event_threshold(
@@ -371,6 +371,7 @@ def grouped_event_threshold(
                 values >= threshold,
                 run.events,
                 warning_horizon_seconds=warning_horizon_seconds,
+                eligible_mask=run.eligible_mask,
             )
             detected += summary.detected_events
             false_alerts += summary.false_alerts
