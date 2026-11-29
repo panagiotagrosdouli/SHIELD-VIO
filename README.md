@@ -14,7 +14,7 @@
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-blue" />
   <img alt="Version" src="https://img.shields.io/badge/version-0.2.0-2563eb" />
   <img alt="Status" src="https://img.shields.io/badge/status-research%20prototype-orange" />
-  <img alt="Validation" src="https://img.shields.io/badge/validation-synthetic%20%2B%20unit%20tests-purple" />
+  <img alt="Validation" src="https://img.shields.io/badge/validation-synthetic%20%2B%20EuRoC%20smoke-purple" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green" />
 </p>
 
@@ -29,196 +29,92 @@
 > **Research question**  
 > Can a visual–inertial estimator recognize loss of reliability early enough to protect downstream navigation, trigger recovery, and preserve meaningful confidence under degradation and domain shift?
 
-## Why SHIELD-VIO?
+## Research focus
 
-Visual–inertial odometry is usually evaluated through trajectory accuracy. For safety-oriented autonomy, accuracy alone is insufficient. A navigation system must also determine:
+SHIELD-VIO studies **early prediction of persistent localization failure**, rather than proposing a new state-of-the-art visual–inertial estimator. It combines causal estimator-health features, probabilistic prediction, calibration, distribution-shift monitoring and supervisory navigation protection.
 
-- whether its state estimate is still trustworthy;
-- whether covariance and innovation statistics remain consistent;
-- whether the current sensor stream differs from the calibration domain;
-- whether a localization failure is becoming likely;
-- how much warning time is available;
-- and which protective or recovery action should follow.
+The target is the probability that an observable failure begins in the future interval `(t, t + τ]`, conditional on health measurements available at or before time `t`. The frozen horizons are **0.5, 1, 2, 3 and 5 seconds**. Ground truth may support offline labeling and evaluation, but must not enter deployable predictor inputs.
 
-SHIELD-VIO treats estimator health as a first-class output. Visual quality, IMU health, innovations, covariance, consistency diagnostics, failure scores, calibrated probabilities, conformal bounds, domain-shift states, shield actions, and recovery requests remain explicit and auditable.
+See [paper scope](PAPER_SCOPE.md) and [frozen experimental design](docs/publication/EXPERIMENTAL_DESIGN_V1.md).
 
-<p align="center">
-  <img src="assets/readme/degradation_failure_timeline.svg" alt="Degradation to failure timeline" width="100%" />
-</p>
+## Current evidence
 
-## Research contributions
+Snapshot: **2026-11-24**, as recorded in [MASTER_PROGRESS.md](MASTER_PROGRESS.md). These are development results, not confirmatory comparisons.
 
-SHIELD-VIO is organized around five connected contributions.
-
-| Contribution | Purpose | Current evidence |
+| Experiment | Result | Interpretation |
 |---|---|---|
-| **Inspectable VIO health signals** | Preserve visual, inertial, innovation, covariance, and consistency diagnostics instead of exposing only pose | Unit and synthetic validation |
-| **Failure-aware estimation** | Convert heterogeneous diagnostics into interpretable and learned risk estimates | Experimental baselines |
-| **Calibration and shift awareness** | Separate raw scores, calibrated probabilities, conformal bounds, and distribution-shift states | Numerical and controlled-array validation |
-| **Closed-loop protection** | Map persistent risk into warning, slowdown, hold, relocalization, halt, and emergency actions | Closed-loop policy tests |
-| **Reproducible evidence pipeline** | Generate deterministic runs, metrics, figures, manifests, and multi-seed summaries | CI-backed synthetic evidence |
+| Synthetic scenarios and numerical tests | Executable pipeline and CI evidence | Controlled software validation |
+| Pinned OpenVINS replay, EuRoC MH_01_easy | ATE RMSE 0.09214 m; translational RPE RMSE 0.01628 m (one-sample delta) | One non-confirmatory sequence; zero primary failure events, discrimination undefined |
+| Internal stereo ESKF, paired EuRoC MH_01_easy | ATE RMSE 759.32 m; translational RPE RMSE 1.081 m | Divergent estimator; accuracy not validated |
+| Internal stereo ESKF, 5× measurement standard deviation replay | ATE RMSE 4,859.95 m | Diagnostic sensitivity result; not an improvement |
 
-The project does **not** claim that these contributions establish production readiness or formal safety. They define an inspectable experimental platform for studying when localization should no longer be trusted.
+Sources: [OpenVINS replay](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/45382473608), [paired internal estimator replay](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/45487903596). The runs use different estimator configurations and are not a controlled head-to-head performance comparison. No real-data failure-prediction superiority, calibration generalization, or protective-utility claim is established.
 
-## At a glance
-
-| Layer | Current capability | Evidence level |
-|---|---|---|
-| Visual frontend | Shi–Tomasi + pyramidal Lucas–Kanade tracking | Research prototype |
-| Inertial backend | Bias-aware IMU preintegration | Analytical unit validation |
-| Estimation | 15-state error-state EKF | Numerical invariant validation |
-| Failure prediction | Rules, logistic baseline, calibration metrics, conformal bounds | Experimental |
-| Shift awareness | Rolling four-state domain-shift detector | Experimental |
-| Navigation protection | Stateful shield, speed limiting, hold, halt, relocalization request | Closed-loop unit validation |
-| Evaluation | Seeded degradations, failure labels, multi-seed statistics | Synthetic validation |
-| Public datasets | EuRoC, TUM-VI, generic adapters | Pending dataset execution |
-| ROS 2 / hardware | Planned | Validation required |
-
-## Research architecture
+## Architecture
 
 ```mermaid
-flowchart LR
-    CAM[Camera frames] --> TRACK[OpenCV feature frontend]
-    IMU[IMU stream] --> PREINT[Bias-aware preintegration]
-    TRACK --> ESKF[15-state error-state EKF]
-    PREINT --> ESKF
-
-    ESKF --> CONS[Consistency diagnostics]
-    TRACK --> VHEALTH[Visual health]
-    IMU --> IHEALTH[IMU health]
-
-    CONS --> DET[Failure detectors]
-    VHEALTH --> DET
-    IHEALTH --> DET
-
-    DET --> CAL[Calibration / conformal bounds]
-    CONS --> SHIFT[Domain-shift detector]
-    VHEALTH --> SHIFT
-    IHEALTH --> SHIFT
-
-    CAL --> SHIELD[Stateful navigation shield]
-    SHIFT --> SHIELD
-    ESKF --> SHIELD
-
-    SHIELD --> NAV[Navigation guard]
-    SHIELD --> REC[Recovery action]
-    NAV --> LOG[Metrics and manifests]
-    REC --> LOG
+flowchart TD
+    A[Camera and IMU] --> B[Internal ESKF or external estimator]
+    B --> C[Causal health representation]
+    C --> D[Multi-horizon failure prediction]
+    D --> E[Probability calibration and risk bounds]
+    C --> F[Domain-shift monitoring]
+    E --> G[Supervisory navigation shield]
+    F --> G
+    G --> H[Navigation intervention or recovery request]
+    B --> I[Offline observable failure labels]
+    J[Ground truth when available] --> I
+    I --> K[Offline evaluation]
+    D --> K
 ```
 
-The feature frontend, preintegration module, and ESKF are research components rather than a production-quality end-to-end VIO replacement.
+The diagram describes the research architecture; not every path has been jointly validated on real data.
+
+| Layer | Implemented research components |
+|---|---|
+| Estimator | 15-state error-state EKF, bias-aware IMU preintegration, visual rotation and stereo-PnP updates; external OpenVINS adapter |
+| Health | Timestamped visual, inertial and estimator diagnostics, causal history, missingness and source timestamps |
+| Failure targets | Observable persistent events, future-horizon labels and censoring of incomplete observability |
+| Prediction | Heuristic and logistic baselines, split-aware development and held-out evaluation infrastructure |
+| Calibration and shift | Platt calibration, calibration metrics, split-conformal scalar bounds, rolling shift states |
+| Protection | Stateful supervisory policy with hysteresis, dwell time, speed scaling, halt and recovery requests |
+| Evaluation | Synthetic degradations, trajectory metrics, grouped evaluation infrastructure and provenance manifests |
+
+<p align="center"><img src="assets/readme/degradation_failure_timeline.svg" alt="Conceptual degradation and failure timeline" width="95%" /></p>
 
 ## Scientific formulation
 
-The nominal IMU-centric state is
+The nominal state comprises position, velocity, orientation, accelerometer bias and gyroscope bias. The local ESKF error state has 15 dimensions. Innovation consistency is monitored with NIS; when suitable ground truth is available, NEES can be evaluated offline. Raw diagnostic scores, calibrated probabilities and conformal bounds are distinct quantities.
+
+The primary target is:
 
 ```math
-x = \{p_{WI}, v_{WI}, q_{WI}, b_a, b_g\},
+r_\tau(t)=P(T_f\in(t,t+\tau]\mid\mathcal H_t).
 ```
 
-with a 15-dimensional local error state
+Here the health history contains only information available by time t. The target builder excludes the current frame from the future interval and respects observability gaps. See [mathematical formulation](docs/MATHEMATICAL_FORMULATION.md), [failure definition](FAILURE_DEFINITION.md) and [health schema](docs/publication/HEALTH_SCHEMA.md).
 
-```math
-\delta x = [\delta p, \delta v, \delta \theta, \delta b_a, \delta b_g]^T.
-```
+<p align="center"><img src="assets/readme/failure_prediction_pipeline.svg" alt="Conceptual failure prediction pipeline" width="92%" /></p>
 
-For innovation `ν` and innovation covariance `S`, consistency is monitored through
+## Confirmatory research protocol
 
-```math
-\mathrm{NIS} = \nu^T S^{-1}\nu.
-```
+| Hypothesis under test | Primary endpoint |
+|---|---|
+| H1: Health history provides early warning | Median event lead time at a fixed false-alarm constraint |
+| H2: Multi-signal features improve discrimination | Paired AUPRC difference |
+| H3: Calibration improves probabilistic reliability | Paired Brier score difference |
+| H4: Shift awareness limits overconfidence | False-negative rate and calibration error under shift |
+| H5: Stateful protection improves safety–utility trade-offs | Unsafe localization-dependent exposure at matched mission completion |
 
-When ground truth is available, state consistency can be studied through
+The frozen protocol selects the operating point on validation data at no more than 0.2 false alarms per minute. Complete sequence–estimator–condition–seed runs, not individual frames, are experimental replicates. Training, calibration, validation and held-out test data must remain separate. Confirmatory evidence requires both EuRoC and TUM-VI, at least 20 independent test sequence–degradation units, stored artifacts and grouped paired inference.
 
-```math
-\mathrm{NEES} = e^T P^{-1}e.
-```
+See [configuration](configs/paper/confirmatory_experiment_v1.yaml), [split policy](DATASET_SPLITS.md), [baseline matrix](BASELINE_MATRIX.md), [ablation plan](ABLATION_PLAN.md) and [claim–evidence matrix](CLAIM_EVIDENCE_MATRIX.md).
 
-NIS, NEES, covariance growth, visual quality, failure scores, calibrated probabilities, and conformal bounds are kept as distinct quantities. An uncalibrated diagnostic score is never treated as a probability.
+## Synthetic evidence
 
-## Implemented research components
+<p align="center"><img src="assets/readme/evidence/trajectory_evidence.svg" alt="Synthetic trajectory evidence" width="48%" /> <img src="assets/readme/evidence/estimator_health_evidence.svg" alt="Synthetic health evidence" width="48%" /></p>
 
-### Visual feature tracking
-
-The OpenCV frontend provides:
-
-- Shi–Tomasi corner detection;
-- pyramidal Lucas–Kanade optical flow;
-- persistent track identifiers;
-- forward–backward rejection;
-- feature replenishment and exclusion masks;
-- track age, survival, outlier ratio, blur, brightness, and feature-count diagnostics.
-
-<p align="center"><img src="assets/readme/feature_tracking_pipeline.svg" alt="Feature tracking pipeline" width="92%" /></p>
-
-### IMU preintegration and ESKF
-
-The inertial and filtering modules include:
-
-- delta position, velocity, and rotation;
-- covariance propagation and first-order bias Jacobians;
-- accelerometer and gyroscope bias handling;
-- 15-state error propagation;
-- Joseph-form visual updates;
-- quaternion normalization;
-- covariance symmetry and positive-semidefinite repair;
-- external-pose reset for recovery studies.
-
-<p align="center"><img src="assets/readme/eskf_pipeline.svg" alt="IMU preintegration and ESKF pipeline" width="92%" /></p>
-
-### Controlled degradation
-
-Visual degradations include darkness, overexposure, additive noise, contrast reduction, feature dropout, occlusion, and frame dropout. IMU degradations include noise, bias drift, scale-factor error, saturation, axis failure, and packet loss.
-
-Each transformation is deterministic under a fixed seed and emits explicit metadata. Injected degradation is not automatically treated as estimator failure.
-
-### Failure prediction, calibration, and shift awareness
-
-The repository includes:
-
-- transparent multi-signal rules;
-- a dependency-light logistic detector;
-- Brier score and negative log likelihood;
-- expected and maximum calibration error;
-- split-conformal scalar risk bounds;
-- rolling `IN_DISTRIBUTION`, `POSSIBLE_SHIFT`, `CONFIRMED_SHIFT`, and `SEVERE_SHIFT` states.
-
-<p align="center"><img src="assets/readme/calibration_shift_map.svg" alt="Calibration and domain-shift map" width="100%" /></p>
-<p align="center"><img src="assets/readme/failure_prediction_pipeline.svg" alt="Failure prediction pipeline" width="92%" /></p>
-
-### Closed-loop shielding and recovery
-
-The stateful shield supports:
-
-`NORMAL → WARNING → SLOW_DOWN → HOLD_POSITION → RELOCALIZE_REQUESTED → HALT → EMERGENCY_STOP`
-
-It includes hysteresis, minimum dwell behavior, stale-sensor handling, emergency override, speed scaling, and recovery-action selection.
-
-<p align="center"><img src="assets/readme/navigation_shield_state_machine.svg" alt="Navigation shield state machine" width="92%" /></p>
-<p align="center"><img src="assets/readme/recovery_control_loop.svg" alt="Recovery-aware closed loop" width="100%" /></p>
-
-## What happens in one experiment?
-
-A typical synthetic experiment follows this sequence:
-
-1. generate a deterministic trajectory and sensor stream;
-2. inject a configured visual, inertial, or combined degradation;
-3. propagate and update the estimator;
-4. record uncertainty, innovations, visual quality, and health signals;
-5. produce a failure-risk score and calibration outputs;
-6. update the domain-shift state;
-7. execute the shield policy;
-8. write trajectories, diagnostics, events, metrics, figures, and provenance metadata.
-
-This separation allows the estimator, detector, calibration layer, shift monitor, and shield policy to be evaluated independently.
-
-## Executable evidence
-
-The panels below come from a deterministic synthetic CI run and are kept separate from explanatory graphics.
-
-<p align="center"><img src="assets/readme/evidence/trajectory_evidence.svg" alt="Synthetic trajectory evidence" width="48%" /> <img src="assets/readme/evidence/estimator_health_evidence.svg" alt="Synthetic estimator health evidence" width="48%" /></p>
-
-These figures are **synthetic validation only**. They do not imply public-dataset, ROS 2, simulator, hardware, production-VIO, calibrated real-world, or formal-safety validation.
+These pinned panels describe deterministic synthetic runs only. They are not evidence of real-world calibration, physical safety or competitive estimator accuracy.
 
 ## Installation
 
@@ -275,15 +171,6 @@ Run repeated scenarios:
 python scripts/run_scenario_suite.py --num-seeds 20 --output results/scenario_suite
 ```
 
-Docker:
-
-```bash
-docker build -t shield-vio .
-docker run --rm -v "$(pwd)/results:/app/results" shield-vio python scripts/run_all.py
-```
-
-Docker reproduces the software pipeline. It does not imply GPU, ROS 2, public-dataset, simulator, or hardware validation.
-
 ### Paper protocol and first public-data slice
 
 The frozen paper scope, observable failure definition, split policy, baseline matrix,
@@ -311,125 +198,36 @@ source tables, and a complete manifest. It is explicitly labeled `PUBLIC_DATASET
 real sequence with analytic synthetic train/calibration/validation data verifies execution but
 does not confirm H1-H5.
 
-## Repository map
 
-```text
-shield_vio/
-├── core/                 typed states and measurements
-├── features/             visual tracking and quality diagnostics
-├── preintegration/       bias-aware IMU preintegration
-├── estimation/           estimator interfaces and ESKF
-├── consistency/          NIS, NEES, and consistency checks
-├── uncertainty/          covariance and uncertainty summaries
-├── failure_detection/    rule, logistic, and conformal methods
-├── calibration_metrics/  probability-calibration metrics
-├── domain_shift/         rolling shift-state detection
-├── shield/               stateful protective policy
-├── navigation/           downstream command guarding
-├── recovery/             recovery actions and selection
-├── datasets/             EuRoC, TUM-VI, and generic adapters
-├── simulation/           scenarios and degradation injection
-└── evaluation/           labels, metrics, and aggregate statistics
+## Repository guide
 
-scripts/                  experiment, evaluation, evidence, and media runners
-tests/                    numerical, policy, and pipeline validation
-docs/                     failure definitions, status, visuals, and provenance
-assets/readme/             explanatory diagrams and pinned evidence
-```
-
-## Generated outputs
-
-Depending on the executed workflow, generated artifacts can include:
-
-```text
-results/synthetic_demo/ground_truth.csv
-results/synthetic_demo/estimated_trajectory.csv
-results/synthetic_demo/uncertainty.csv
-results/synthetic_demo/visual_quality.csv
-results/synthetic_demo/risk_score.csv
-results/synthetic_demo/shield_events.csv
-results/metrics/summary.json
-results/metrics/metrics.csv
-results/figures/*
-results/scenario_suite/suite_summary.json
-```
-
-Every reported result should preserve its seed, configuration, command, Git revision, dependency versions, metrics, and artifact paths.
-
-## Evaluation protocol
-
-A rigorous experiment should keep training, calibration, test, and shifted-test sequences separate. Detector comparisons should use identical seeds, degradation conditions, and failure definitions.
-
-| Question | Suggested evidence |
+| Path | Purpose |
 |---|---|
-| Does the estimator remain accurate? | ATE, RPE, final error, attitude or velocity error |
-| Is uncertainty statistically meaningful? | NIS, NEES, covariance health |
-| Does the detector identify failures? | Precision, recall, F1, AUROC, AUPRC |
-| Are predicted risks reliable? | Brier score, NLL, ECE, reliability diagrams |
-| Is warning early enough? | Detection lead time and time-to-failure |
-| Does the shield improve outcomes? | Unsafe actions avoided, mission completion, recovery success |
-| Does the method generalize? | Held-out strengths, degradation families, and shifted distributions |
-| Is execution practical? | Runtime, latency, memory, and compute cost |
+| `shield_vio/estimation/`, `backends/`, `preintegration/` | Internal state estimation |
+| `shield_vio/features/`, `vision/`, `frontend/` | Visual tracking and geometry |
+| `shield_vio/health/`, `evaluation/` | Causal features, labels and metrics |
+| `shield_vio/experiments/` | Estimator adapters and experimental orchestration |
+| `shield_vio/failure_detection/`, `calibration_metrics/`, `domain_shift/` | Risk and uncertainty research |
+| `shield_vio/navigation/`, `safety/` | Supervisory intervention |
+| `scripts/`, `configs/`, `tests/` | Executable protocols and regression checks |
+| `docs/publication/` | Publication-facing design and evidence |
+| `.github/workflows/` | CI and public-data replay workflows |
 
-Failure labels must be derived from observable estimator or navigation behavior. Oracle degradation metadata must remain separate from deployable detector inputs.
+For external replay, see the [OpenVINS workflow](.github/workflows/openvins-real-euroc.yml). For detailed implementation status and remaining work, see [MASTER_PROGRESS.md](MASTER_PROGRESS.md).
 
-## Research hypotheses
+## Limitations and next steps
 
-The framework is designed to test—not assume—the following hypotheses:
+- Diagnose and resolve internal estimator divergence on designated development data.
+- Establish failure-positive public-data development sequences, then freeze predictors and calibration before held-out evaluation.
+- Complete multi-sequence EuRoC and TUM-VI evaluation, closest-prior-art comparisons, ablations and distribution-shift tests.
+- Evaluate protection in estimator-error-coupled closed-loop scenarios at matched mission completion.
+- Validate runtime, ROS 2 integration and physical platforms separately.
 
-- **H1:** consistency and health diagnostics detect degradation earlier than trajectory-error thresholds alone;
-- **H2:** multi-signal detectors outperform any single diagnostic source;
-- **H3:** calibrated failure probabilities lead to more reliable shield decisions than raw scores;
-- **H4:** explicit domain-shift detection reduces overconfidence under unseen degradation;
-- **H5:** shielding reduces unsafe downstream actions under degraded localization;
-- **H6:** recovery-aware protection improves mission outcomes compared with halt-only policies.
-
-Confirmation requires controlled multi-seed experiments and public-dataset evaluation with appropriate train, calibration, and test separation.
-
-## Public-dataset adapters
-
-Local-layout adapters exist for EuRoC MAV, TUM-VI, and generic timestamped camera/IMU folders. They are currently validated with mocked filesystem fixtures. No public-sequence metric is claimed until actual dataset execution is completed.
-
-## Research roadmap
-
-<p align="center"><img src="assets/readme/research_roadmap.svg" alt="SHIELD-VIO research roadmap" width="100%" /></p>
-
-1. Connect feature observations and preintegrated IMU increments into a complete executable ESKF sequence.
-2. Run calibrated detector comparisons on identical seeds.
-3. Execute EuRoC and TUM-VI sequences.
-4. Add reliability, lead-time, ablation, and sensitivity studies.
-5. Add stronger estimator, detector, and shielding baselines.
-6. Strengthen relocalization, recovery, and active-perception actions.
-7. Add ROS 2 bag replay and simulator validation.
-8. Profile timing, memory, and compute requirements.
-9. Proceed to hardware only after dataset and simulation evidence are stable.
-
-## Limitations and claim boundary
-
-- The integrated production-quality VIO backend is not complete.
-- The frontend, preintegration, and ESKF are research prototypes.
-- Real public-dataset execution remains pending.
-- The logistic detector has not been benchmarked on real failure data.
-- Conformal coverage depends on calibration assumptions and may fail under severe non-exchangeable shift.
-- Robust relocalization, map management, loop closure, active perception, ROS 2, simulator, and hardware execution remain incomplete.
-- The navigation shield is supervisory research logic, not a formally verified controller.
-- No production, hardware-safety, state-of-the-art, or formal-guarantee claim is made.
-
-SHIELD-VIO must not be used as a standalone safety mechanism on a physical platform without independent validation, platform-specific hazard analysis, fault containment, and an appropriate supervisory controller.
+SHIELD-VIO is a research prototype, not a certified safety controller or production VIO system. Conformal coverage is assumption-dependent; arbitrary domain shift does not preserve it. Do not rely on this software as a standalone physical safety mechanism.
 
 ## Contributing
 
-High-value contributions include:
-
-- numerical validation of preintegration and ESKF Jacobians;
-- reproducible EuRoC and TUM-VI execution;
-- calibrated and conformal failure prediction;
-- domain-shift and out-of-distribution evaluation;
-- warning lead-time and detector ablations;
-- recovery-aware navigation and active perception;
-- ROS 2 integration and runtime profiling.
-
-Contributions should include focused tests, deterministic seeds where applicable, explicit units and coordinate frames, reproducible commands, and an honest statement of the validation level.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Contributions should preserve causal feature provenance, split integrity, units and frame conventions, reproducible configurations and explicit evidence boundaries.
 
 ## Citation
 
