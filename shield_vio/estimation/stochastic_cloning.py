@@ -5,10 +5,13 @@ right-multiplicative body attitude error (6D). No runner integration yet.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import cv2
 import numpy as np
 
-from shield_vio.core.math import skew
+from shield_vio.core.math import quat_multiply, quat_to_rot, skew, small_angle_quat
+from shield_vio.estimation.state import VIOState
 
 
 def clone_pose_covariance(covariance: np.ndarray) -> np.ndarray:
@@ -130,3 +133,66 @@ def reset_cloned_covariance(covariance: np.ndarray, correction: np.ndarray) -> n
         g[start:start + 3, start:start + 3] = _so3_right_jacobian(dx[start:start + 3])
     result = g @ p @ g.T
     return (result + result.T) / 2
+
+
+@dataclass(frozen=True)
+class PoseClone:
+    """Previous nominal world position and body-to-world quaternion."""
+
+    position: np.ndarray
+    orientation: np.ndarray
+
+
+def clone_nominal_state(state: VIOState) -> tuple[PoseClone, np.ndarray]:
+    """Augment a nominal state without introducing independent clone noise."""
+    return (
+        PoseClone(state.position.copy(), state.orientation.copy()),
+        clone_pose_covariance(state.covariance),
+    )
+
+
+def inject_joint_correction(
+    state: VIOState,
+    clone: PoseClone,
+    covariance: np.ndarray,
+    correction: np.ndarray,
+) -> tuple[VIOState, PoseClone, np.ndarray]:
+    """Inject the 21D correction and transport covariance to the new tangent."""
+    dx = np.asarray(correction, dtype=float)
+    if dx.shape != (21,) or not np.all(np.isfinite(dx)):
+        raise ValueError("expected finite 21D correction")
+    posterior = reset_cloned_covariance(covariance, dx)
+    result = state.copy()
+    result.position += dx[:3]
+    result.velocity += dx[3:6]
+    result.orientation = quat_multiply(result.orientation, small_angle_quat(dx[6:9]))
+    result.accel_bias += dx[9:12]
+    result.gyro_bias += dx[12:15]
+    result.covariance = posterior[:15, :15].copy()
+    corrected_clone = PoseClone(
+        clone.position + dx[15:18],
+        quat_multiply(clone.orientation, small_angle_quat(dx[18:21])),
+    )
+    return result, corrected_clone, posterior
+
+
+def update_relative_pose(
+    state: VIOState,
+    clone: PoseClone,
+    covariance: np.ndarray,
+    translation: np.ndarray,
+    rotation: np.ndarray,
+    noise: np.ndarray,
+) -> tuple[VIOState, PoseClone, np.ndarray, float]:
+    """Apply one experimental relative pose observation to the joint state."""
+    residual, jacobian = relative_pose_residual(
+        state.position,
+        quat_to_rot(state.orientation),
+        clone.position,
+        quat_to_rot(clone.orientation),
+        translation,
+        rotation,
+    )
+    correction, posterior, nis = cloned_linear_update(covariance, residual, jacobian, noise)
+    state, clone, posterior = inject_joint_correction(state, clone, posterior, correction)
+    return state, clone, posterior, nis
