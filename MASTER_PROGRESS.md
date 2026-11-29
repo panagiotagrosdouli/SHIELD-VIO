@@ -210,3 +210,29 @@ On MH_01_easy, the paired default run has 3,601 updates and 3,638 associated sam
 The paired 5× covariance sensitivity remains severely worse: ATE/RPE are 4,859.95/5.0161 m, NIS median 120.02, and median estimated speed 84.71 m/s. Covariance inflation is not a fix.
 
 **Disposition:** keep estimator accuracy **RED**. This corrects a frame/update-order defect on one development sequence. Relative-pose/state covariance correlation remains unmodeled, and further stereo-sequence validation with verified source identity is required before any broader accuracy claim.
+
+
+## Correlation-aware ESKF and controlled degradation pilot (2026-11-29)
+
+The experimental correlation-aware stereo ESKF (PR #131) was merged as `464a186cccc5dbff57433dad730125b1070bb74a`. The paired development replay [46275778014](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46275778014) reported the following SE(3)-aligned results on MH_01_easy, with 3,638 associated samples per configuration:
+
+| Configuration | ATE RMSE (m) | One-sample translational RPE RMSE (m) |
+|---|---:|---:|
+| Original stereo ESKF | 759.3166 | 1.081107 |
+| Correlation-aware stereo ESKF | 157.8735 | 0.415098 |
+
+The candidate reduces ATE by 79.21% and RPE by 61.60% in this single development comparison. It remains severely divergent. The candidate uses the latest IMU-propagated pose within 10 ms of camera time, whereas baseline timing differs; the comparison does not isolate the effect of stochastic cloning. PnP measurement covariance remains approximate, and the candidate's NIS and additional sequence accuracy require evaluation.
+
+The controlled IMU degradation pilot (PR #132, [46281987669](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46281987669)) completed successfully. Artifact [15319850845](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46281987669/artifacts/15319850845), SHA-256 `d7add730415af60136d06a00bb4dde55b5e5aba26473b2af6cfd84febaafcaf9`.
+
+| MH_01_easy condition | Failure events | Positive eligible windows | Negative eligible windows | Excluded windows |
+|---|---:|---:|---:|---:|
+| Clean | 1 | 10 | 0 | 3672 |
+| IMU noise, severity 0.6, seed 42 | 1 | 10 | 0 | 3672 |
+| Bias drift, severity 0.6, seed 0 | 1 | 10 | 0 | 3672 |
+
+Counts apply separately to each frozen horizon (0.5, 1, 2, 3, 5 s); they are not independent replicates. Both perturbations were scheduled at 60–80 s relative to first IMU sample. All three failure-event files have the same SHA-256: `15c518c1a8354cb7941b5dd8dad5d34e18b2f2719974b07c447f9789988fae9a`. All three have 3,618 complete-observability samples and 64 censored-observability samples; exclusion from prediction eligibility is distinct from missing observability.
+
+**Disposition:** estimator accuracy and real-data discrimination remain RED. The pilot verifies execution and artifact production, not predictive utility. The identical failure events are consistent with pre-existing estimator failure; the exact onset relative to injection must be verified from the event timestamps. No binary predictor is fitted from this single-class corpus.
+
+PR #135 adds a matched ROS1/ASL IMU perturbation path for pinned OpenVINS, using a clean replay and a seeded noise episode at 80–100 s. CI passed, but real execution [46284827249](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46284827249) was still in progress at this snapshot. The external estimator's previously reported clean ATE is approximately 0.09214 m on its own evaluation interval, not a directly matched comparison against the internal ESKF. No positive degraded OpenVINS labels are yet established. Frozen failure criteria and held-out splits remain unchanged; H1–H5 are unvalidated.
