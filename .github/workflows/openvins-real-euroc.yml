@@ -15,6 +15,8 @@ on:
       - 'configs/paper/openvins_adapter_v1.yaml'
       - 'configs/paper/openvins_euroc_smoke_v1.yaml'
       - 'configs/paper/failure_primary_v2.yaml'
+      - 'configs/paper/failure_primary_v3.yaml'
+      - 'shield_vio/evaluation/failure_definition.py'
       - 'scripts/export_primary_observables.py'
       - 'scripts/export_primary_failure_targets.py'
       - 'scripts/build_public_v2_canonical.py'
@@ -430,6 +432,25 @@ jobs:
             --run-dir "$root/degraded/imported" --sequence-root data/degraded/MH_01_easy \
             --output "$root/degraded/alignment_diagnostic.json" \
             --prefix-end-s 60 --injection-start-s 80
+
+      - name: Build amended V3 development targets separately
+        run: |
+          set -euo pipefail
+          root=results/openvins/MH_01_easy
+          python -m scripts.build_public_v2_canonical \
+            --run-dir "$root/imported" --sequence-root data/euroc/MH_01_easy \
+            --output "$root/canonical_v3" --dataset euroc --sequence MH_01_easy \
+            --estimator openvins --split train \
+            --failure-config configs/paper/failure_primary_v3.yaml
+          python -m scripts.build_public_v2_canonical \
+            --run-dir "$root/degraded/imported" --sequence-root data/degraded/MH_01_easy \
+            --output "$root/degraded/canonical_v3" --dataset euroc --sequence MH_01_easy \
+            --estimator openvins --split train \
+            --failure-config configs/paper/failure_primary_v3.yaml \
+            --degradation-condition imu_noise_severity_0.6_start_80.0_duration_20.0 --seed 42
+          python scripts/audit_development_targets.py \
+            "$root/canonical_v3" "$root/degraded/canonical_v3" \
+            --output "$root/paired_v3_target_audit.json"
 
       - name: Upload OpenVINS development smoke artifacts
         uses: actions/upload-artifact@v4
