@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 
 from shield_vio.datasets.splits import load_paper_split
+from shield_vio.evaluation.prediction_metrics import event_detection_summary
+from shield_vio.evaluation.prediction_targets import FailureEventIndex
 from shield_vio.experiments.split_safe_development import (
     fit_development_bundle,
     load_canonical_prediction_run,
@@ -218,3 +222,54 @@ def test_multi_run_development_preserves_run_identity(tmp_path: Path) -> None:
             artifacts, split_path, dataset="euroc", estimator="internal_eskf",
             horizon_seconds=2.0,
         )
+
+
+def test_censored_alerts_do_not_create_new_onsets():
+    timestamps = np.arange(8, dtype=np.int64) * 1_000_000_000
+    events = FailureEventIndex(
+        np.array([6_000_000_000], dtype=np.int64),
+        np.array([7_000_000_000], dtype=np.int64),
+        np.array([False, False, False, False, False, False, True, True]),
+    )
+    summary = event_detection_summary(
+        timestamps, np.array([False, True, True, False, True, False, True, False]),
+        events, warning_horizon_seconds=2.0,
+        eligible_mask=np.array([True, False, True, True, True, True, False, False]),
+    )
+    assert summary.detected_events == 1
+    assert summary.false_alerts == 0
+    assert summary.lead_times_seconds == (2.0,)
+
+
+def test_canonical_v2_rejects_tampered_artifact(tmp_path: Path):
+    split_path = tmp_path / "splits.yaml"
+    _write_split(split_path)
+    run = _write_run(tmp_path / "artifacts", "train_seq")
+    path = run / "canonical_manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest.update({
+        "schema_version": "SHIELD_VIO_PUBLIC_CANONICAL_V2",
+        "ground_truth_is_predictor": False,
+        "degradation_condition": "clean",
+        "seed": 0,
+        "failure_config_sha256": "definition",
+        "feature_schema_sha256": "features",
+        "artifact_sha256": {
+            name: hashlib.sha256((run / name).read_bytes()).hexdigest()
+            for name in ("prediction_dataset.csv", "prediction_targets.csv", "failure_events.csv")
+        },
+    })
+    path.write_text(json.dumps(manifest))
+    (run / "manifest.json").write_text(json.dumps({
+        **manifest, "split": "train", "test_partition_loaded": False,
+    }))
+    kwargs = {
+        "paper_split": load_paper_split(split_path),
+        "requested_split": "train",
+        "horizon_seconds": 2.0,
+    }
+    load_canonical_prediction_run(run, **kwargs)
+    with (run / "prediction_targets.csv").open("a") as stream:
+        stream.write("tampered")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        load_canonical_prediction_run(run, **kwargs)
