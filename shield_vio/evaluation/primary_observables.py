@@ -293,6 +293,7 @@ def build_primary_observables(
     covariance_psd_tolerance: float = 1e-9,
     covariance_symmetry_tolerance: float = 1e-9,
     failure_definition: FailureDefinition | None = None,
+    diagnostic_alignment_end_ns: int | None = None,
 ) -> PrimaryObservableTable:
     """Build all currently defensible primary failure observations.
 
@@ -337,9 +338,17 @@ def build_primary_observables(
     alignment_mask = gt_observable & pose_finite
     if int(np.sum(alignment_mask)) < 3:
         raise ValueError("fewer than three finite estimator poses have nearby ground truth")
+    fit_mask = alignment_mask.copy()
+    if diagnostic_alignment_end_ns is not None:
+        fit_mask &= timestamps <= diagnostic_alignment_end_ns
+        if np.count_nonzero(fit_mask) < 3:
+            raise ValueError("diagnostic alignment requires at least three prefix poses")
+        for points in (estimated_positions[fit_mask], gt_reference_positions[fit_mask]):
+            if np.linalg.matrix_rank(points - points.mean(axis=0)) < 2:
+                raise ValueError("diagnostic alignment prefix is geometrically degenerate")
     _aligned_subset, alignment_rotation, alignment_translation = align_positions_se3(
-        estimated_positions[alignment_mask],
-        gt_reference_positions[alignment_mask],
+        estimated_positions[fit_mask],
+        gt_reference_positions[fit_mask],
     )
     aligned_positions = estimated_positions @ alignment_rotation.T + alignment_translation
     aligned_rotations = np.einsum("ij,njk->nik", alignment_rotation, estimated_rotations)
@@ -509,6 +518,13 @@ def build_primary_observables(
             "health.csv reset_event OR relocalization_event"
         ),
     }
+    if diagnostic_alignment_end_ns is not None:
+        # Prefix samples estimate the transform and are not scored by this diagnostic.
+        post_fit = timestamps > diagnostic_alignment_end_ns
+        for name in ("position_error_m", "orientation_error_deg", "translation_rpe_1s_m"):
+            sources[name] = f"DIAGNOSTIC ONLY: fixed-prefix SE(3), cutoff {diagnostic_alignment_end_ns}"
+        for name in observable:
+            observable[name] &= post_fit
     return PrimaryObservableTable(timestamps, values, observable, applicable, sources)
 
 

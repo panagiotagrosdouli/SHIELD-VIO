@@ -284,3 +284,30 @@ def test_explicitly_unsupported_terminal_loss_is_not_applicable(tmp_path: Path) 
     assert report["criteria"]["terminal_tracking_loss"]["status"] == "NOT_APPLICABLE"
     assert "terminal_tracking_loss" not in report["blocking_criteria"]
     assert report["status"] == "READY_FOR_PRIMARY_LABEL_BUILD"
+
+
+def test_fixed_prefix_alignment_is_invariant_to_future_drift(tmp_path: Path):
+    run, sequence = _fixture(tmp_path)
+    cutoff = 2_500_000_000
+    baseline = build_primary_observables(
+        run, sequence, failure_definition=_v2_definition(),
+        diagnostic_alignment_end_ns=cutoff,
+    )
+    path = run / "trajectory.csv"
+    with path.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    rows[-1]["px"] = "1000"
+    with path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    changed = build_primary_observables(
+        run, sequence, failure_definition=_v2_definition(),
+        diagnostic_alignment_end_ns=cutoff,
+    )
+    np.testing.assert_allclose(
+        baseline.values["position_error_m"][:-1],
+        changed.values["position_error_m"][:-1],
+    )
+    assert not np.any(changed.observable["position_error_m"][changed.timestamps_ns <= cutoff])
+    assert changed.values["position_error_m"][-1] > 900
