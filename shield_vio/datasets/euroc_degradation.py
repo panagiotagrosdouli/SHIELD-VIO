@@ -1,11 +1,17 @@
 """Development-only EuRoC IMU perturbation, retaining the original time axis."""
 from __future__ import annotations
 
+import csv
 from dataclasses import replace
+import hashlib
+import json
 import math
+from pathlib import Path
+import shutil
+import tempfile
 from typing import Sequence
 
-from shield_vio.datasets.euroc import ImuSample
+from shield_vio.datasets.euroc import ImuSample, read_imu_samples
 from shield_vio.simulation.degradation import DegradationSpec, degrade_imu
 
 SUPPORTED_IMU_KINDS = frozenset({"imu_noise", "bias_drift", "scale_factor", "axis_failure"})
@@ -54,3 +60,54 @@ def perturb_imu_stream(
         "timestamps_preserved": True,
         "predictor_input": False,
     }
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def materialize_degraded_sequence(
+    source: str | Path, destination: str | Path, spec: DegradationSpec
+) -> dict:
+    """Create a separate portable EuRoC tree, with only the IMU CSV changed.
+
+    Both replay and feature extraction must receive the resulting sequence root.
+    The source tree is never edited. The episode origin is the first IMU sample.
+    """
+    source = Path(source).resolve()
+    destination = Path(destination).resolve()
+    if destination.exists() or destination.is_relative_to(source):
+        raise ValueError("destination must be new and outside the source sequence")
+    samples = read_imu_samples(source)
+    perturbed, receipt = perturb_imu_stream(samples, spec, origin_ns=samples[0].timestamp_ns)
+    original_csv = source / "mav0/imu0/data.csv"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
+        staging = Path(temporary) / "sequence"
+        shutil.copytree(source / "mav0", staging / "mav0")
+        imu_csv = staging / "mav0/imu0/data.csv"
+        if receipt["perturbed_samples"]:
+            with imu_csv.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["#timestamp [ns]", "w_RS_S_x [rad s^-1]",
+                                 "w_RS_S_y [rad s^-1]", "w_RS_S_z [rad s^-1]",
+                                 "a_RS_S_x [m s^-2]", "a_RS_S_y [m s^-2]",
+                                 "a_RS_S_z [m s^-2]"])
+                for sample in perturbed:
+                    writer.writerow([sample.timestamp_ns, *sample.angular_velocity_rad_s,
+                                     *sample.linear_acceleration_m_s2])
+        receipt.update({
+            "source_sequence": source.name,
+            "source_imu_sha256": _sha256(original_csv),
+            "output_imu_sha256": _sha256(imu_csv),
+            "episode_clock": "seconds_since_first_imu_sample",
+        })
+        (staging / "degradation_receipt.json").write_text(
+            json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        staging.rename(destination)
+    return receipt
