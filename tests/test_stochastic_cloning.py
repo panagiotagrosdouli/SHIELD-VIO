@@ -3,7 +3,11 @@ from __future__ import annotations
 import numpy as np
 
 from shield_vio.core.math import quat_to_rot, small_angle_quat
+from shield_vio.estimation.state import VIOState
 from shield_vio.estimation.stochastic_cloning import (
+    clone_nominal_state,
+    inject_joint_correction,
+    update_relative_pose,
     clone_pose_covariance,
     cloned_linear_update,
     propagate_cloned_covariance,
@@ -88,3 +92,36 @@ def test_joint_reset_preserves_psd_and_transports_cross_blocks() -> None:
     np.testing.assert_allclose(result, result.T, atol=1e-12)
     assert np.linalg.eigvalsh(result).min() >= -1e-12
     assert not np.allclose(result[6:9, 18:21], p[6:9, 18:21])
+
+
+def test_joint_injection_updates_both_nominal_poses_without_mutating_inputs() -> None:
+    state = VIOState()
+    clone, p = clone_nominal_state(state)
+    dx = np.linspace(0.01, 0.21, 21)
+    result, corrected, posterior = inject_joint_correction(state, clone, p, dx)
+    np.testing.assert_allclose(result.position, dx[:3])
+    np.testing.assert_allclose(result.velocity, dx[3:6])
+    np.testing.assert_allclose(result.orientation, small_angle_quat(dx[6:9]))
+    np.testing.assert_allclose(result.accel_bias, dx[9:12])
+    np.testing.assert_allclose(result.gyro_bias, dx[12:15])
+    np.testing.assert_allclose(corrected.position, dx[15:18])
+    np.testing.assert_allclose(corrected.orientation, small_angle_quat(dx[18:21]))
+    np.testing.assert_allclose(result.covariance, posterior[:15, :15])
+    np.testing.assert_allclose(state.position, np.zeros(3))
+    np.testing.assert_allclose(clone.position, np.zeros(3))
+
+
+def test_relative_update_reduces_translation_residual_after_propagation() -> None:
+    state = VIOState()
+    clone, p = clone_nominal_state(state)
+    state.position = np.array([1.0, 0.0, 0.0])
+    q = np.zeros((15, 15))
+    q[:3, :3] = 0.1 * np.eye(3)
+    p = propagate_cloned_covariance(p, np.eye(15), q)
+    state.covariance = p[:15, :15].copy()
+    result, corrected, posterior, nis = update_relative_pose(
+        state, clone, p, np.array([0.5, 0.0, 0.0]), np.eye(3), 0.01 * np.eye(6)
+    )
+    assert abs(result.position[0] - corrected.position[0] - 0.5) < 0.05
+    assert nis > 0
+    assert np.linalg.eigvalsh(posterior).min() >= -1e-12
