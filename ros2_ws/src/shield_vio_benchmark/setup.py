@@ -8,5 +8,6 @@ setup(name=package_name, version='0.3.0', data_files=[
     description='SHIELD-VIO integration benchmark tools', license='MIT',
     entry_points={'console_scripts': [
         'check_stack_topics = shield_vio_benchmark.check_stack_topics:main',
+        'check_estimator_runtime = shield_vio_benchmark.check_estimator_runtime:main',
         'fetch_dataset_asset = shield_vio_benchmark.fetch_dataset_asset:main',
     ]})

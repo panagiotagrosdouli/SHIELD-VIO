@@ -81,6 +81,31 @@ def test_nav2_commands_cannot_bypass_supervisor_gate() -> None:
     assert '"/cmd_vel"' in supervisor
 
 
+def test_headless_estimation_launch_runs_real_sensor_and_health_path() -> None:
+    bringup = ROS_SRC / "shield_vio_bringup"
+    launch_file = bringup / "launch/estimation.launch.py"
+    launch_source = launch_file.read_text(encoding="utf-8")
+    setup_source = (bringup / "setup.py").read_text(encoding="utf-8")
+    checker_source = (
+        ROS_SRC / "shield_vio_benchmark/shield_vio_benchmark/check_estimator_runtime.py"
+    ).read_text(encoding="utf-8")
+    benchmark_setup = (ROS_SRC / "shield_vio_benchmark/setup.py").read_text(encoding="utf-8")
+    runtime_script = (ROOT / "scripts/check_headless_gazebo.sh").read_text(encoding="utf-8")
+
+    assert "simulation.launch.py" in launch_source
+    assert 'executable="stereo_eskf"' in launch_source
+    assert 'executable="health_liveness_node"' in launch_source
+    assert "launch/*.launch.py" in setup_source  # includes the new estimation launch
+    assert "check_estimator_runtime" in benchmark_setup
+    for topic in ("/imu/raw", "/stereo/left/image_raw", "/scan", "/wheel/odom",
+                  "/shield_vio/odometry", "/shield_vio/estimator_health",
+                  "/shield_vio/health_features", "/tf_static"):
+        assert topic in checker_source
+    assert "covariance_min_eigenvalue" in checker_source
+    assert "max_source_timestamp_ns" in checker_source
+    assert "check_estimator_runtime" in runtime_script
+
+
 def test_failure_predictor_requires_sealed_calibrated_model_artifacts() -> None:
     node = (
         ROS_SRC / "shield_vio_failure_predictor/shield_vio_failure_predictor/node.py"
