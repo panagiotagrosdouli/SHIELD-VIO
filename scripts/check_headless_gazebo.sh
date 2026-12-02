@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Launch the real ROS-Gazebo sensor path and require observed sensor messages.
 set -euo pipefail
-source /opt/ros/jazzy/setup.bash
-source install/setup.bash
+# ROS setup scripts read unset trace variables, so source them with nounset disabled.
 evidence_dir="${SHIELD_VIO_EVIDENCE_DIR:-${TMPDIR:-/tmp}/shield-vio-ros-evidence}"
 mkdir -p "$evidence_dir"
+set +u
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+set -u
 log_file="$evidence_dir/gazebo-estimator-launch.log"
 ros2 launch shield_vio_bringup estimation.launch.py >"$log_file" 2>&1 &
 launch_pid=$!

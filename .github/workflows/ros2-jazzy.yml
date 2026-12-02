@@ -41,4 +41,12 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           QT_QPA_PLATFORM: offscreen
+          SHIELD_VIO_EVIDENCE_DIR: ${{ github.workspace }}/shield-vio-ros-evidence
         run: bash scripts/check_headless_gazebo.sh
+      - name: Upload ROS integration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shield-vio-ros-integration
+          path: ${{ github.workspace }}/shield-vio-ros-evidence/*
+          if-no-files-found: warn

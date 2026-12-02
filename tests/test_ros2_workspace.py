@@ -110,6 +110,9 @@ def test_headless_estimation_launch_runs_real_sensor_and_health_path() -> None:
     workflow = (ROOT / ".github/workflows/ros2-jazzy.yml").read_text(encoding="utf-8")
     assert "source install/setup.bash" in workflow
     assert "ros2_ws/install/setup.bash" not in workflow
+    assert "SHIELD_VIO_EVIDENCE_DIR" in workflow
+    assert "Upload ROS integration evidence" in workflow
+    assert "set +u" in runtime_script
 
 
 def test_failure_predictor_requires_sealed_calibrated_model_artifacts() -> None:
