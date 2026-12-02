@@ -1,0 +1,33 @@
+# Illustrative controlled perturbation profile; severity is not scientifically frozen.
+shield_vio_sensor_degradation:
+  ros__parameters:
+    accel_bias_mps2:
+    - 0.2
+    - -0.1
+    - 0.15
+    accel_noise_std_mps2: 0.0
+    camera_brightness_scale: 1.0
+    camera_contrast_scale: 1.0
+    camera_dropout_probability: 0.0
+    camera_gamma: 1.0
+    camera_motion_blur_px: 0
+    camera_noise_std_px: 0.0
+    camera_texture_scale: 1.0
+    camera_timestamp_offset_ns: 0
+    gyro_bias_rps:
+    - 0.01
+    - -0.015
+    - 0.02
+    gyro_noise_std_rps: 0.0
+    image_inputs:
+    - /stereo/left/image_raw
+    - /stereo/right/image_raw
+    image_outputs:
+    - /shield_vio/degraded/left/image_raw
+    - /shield_vio/degraded/right/image_raw
+    imu_dropout_probability: 0.0
+    imu_input: /imu/raw
+    imu_output: /shield_vio/degraded/imu
+    seed: 7
+    timestamp_offset_ns: 0
+    scenario_name: imu_bias

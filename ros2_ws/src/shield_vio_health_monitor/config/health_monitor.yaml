@@ -1,0 +1,12 @@
+health_liveness_node:
+  ros__parameters:
+    health_timeout_s: 0.25
+    error_timeout_s: 1.0
+    health_topic: /shield_vio/estimator_health
+    diagnostics_topic: /diagnostics
+
+shield_vio_feature_vector:
+  ros__parameters:
+    history_seconds: 1.0
+    health_topic: /shield_vio/estimator_health
+    feature_topic: /shield_vio/health_features

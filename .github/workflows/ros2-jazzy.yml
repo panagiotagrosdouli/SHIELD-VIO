@@ -1,0 +1,41 @@
+name: ROS 2 Jazzy and Gazebo Harmonic
+on:
+  push:
+    branches: [main, 'codex/**']
+  pull_request:
+  workflow_dispatch:
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ros-tooling/setup-ros@v0.7
+        with:
+          required-ros-distributions: jazzy
+      - name: Install ROS package dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-opencv python3-colcon-common-extensions ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-ros-gz ros-jazzy-rviz2
+          if [ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]; then sudo rosdep init; fi
+          rosdep update
+          rosdep install --from-paths ros2_ws/src --ignore-src --rosdistro jazzy -r -y
+      - name: Install SHIELD-VIO Python package
+        run: python3 -m pip install --break-system-packages -e '.[dev,dataset]'
+      - name: Build all ROS packages
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --base-paths ros2_ws/src --symlink-install --event-handlers console_direct+
+      - name: Test ROS packages
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source ros2_ws/install/setup.bash
+          colcon test --base-paths ros2_ws/src --event-handlers console_direct+
+          colcon test-result --verbose
+      - name: Run Python regression suite
+        run: pytest -q
+      - name: Run headless Gazebo and ROS sensor integration
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          QT_QPA_PLATFORM: offscreen
+        run: bash scripts/check_headless_gazebo.sh

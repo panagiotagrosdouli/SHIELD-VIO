@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>shield_vio_benchmark</name><version>0.3.0</version>
+  <description>ROS topic integration audit and reproducible dataset/experiment entry points.</description>
+  <maintainer email="75089541+panagiotagrosdouli@users.noreply.github.com">Panagiota Grosdouli</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_python</buildtool_depend>
+  <exec_depend>rclpy</exec_depend><exec_depend>nav_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend><exec_depend>shield_vio_interfaces</exec_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

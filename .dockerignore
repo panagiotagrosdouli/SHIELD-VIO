@@ -1,0 +1,12 @@
+.git
+.venv
+.pytest_cache
+.ruff_cache
+__pycache__
+*.py[cod]
+datasets/**
+results/**
+models/**
+ros2_ws/build
+ros2_ws/install
+ros2_ws/log

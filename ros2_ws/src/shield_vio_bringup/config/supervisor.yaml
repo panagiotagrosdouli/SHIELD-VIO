@@ -1,0 +1,11 @@
+shield_vio_supervisor:
+  ros__parameters:
+    policy.slow_probability: 0.20
+    policy.hold_probability: 0.50
+    policy.halt_probability: 0.80
+    policy.emergency_probability: 0.98
+    policy.slow_speed_fraction: 0.45
+    policy.stale_hold_s: 0.30
+    policy.stale_halt_s: 1.00
+    policy.clear_probability: 0.10
+    policy.clear_samples: 5

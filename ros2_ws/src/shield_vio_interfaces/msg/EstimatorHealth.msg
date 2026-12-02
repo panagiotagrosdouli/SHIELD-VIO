@@ -1,0 +1,29 @@
+std_msgs/Header header
+
+bool initialized
+uint8 TRACKING_UNKNOWN=0
+uint8 TRACKING_OK=1
+uint8 TRACKING_DEGRADED=2
+uint8 TRACKING_LOST=3
+uint8 tracking_status
+
+uint64 propagated_imu_samples
+float64 covariance_trace
+float64 covariance_condition_number
+float64 covariance_min_eigenvalue
+float64 covariance_symmetry_error
+bool innovation_nis_valid
+float64 innovation_nis
+float64 camera_imu_lag_s
+float64 accel_bias_norm_mps2
+float64 gyro_bias_norm_rps
+
+bool visual_update_available
+uint32 detected_features
+uint32 tracked_features
+uint32 correspondence_count
+uint32 inlier_count
+float32 inlier_ratio
+float32 reprojection_rmse_px
+string backend
+string status_message

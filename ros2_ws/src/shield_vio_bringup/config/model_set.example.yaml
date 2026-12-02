@@ -1,0 +1,8 @@
+# Supply only checksum-sealed models from training/calibration/validation splits.
+# This example intentionally has no predictor weights and cannot be configured.
+models:
+  # - horizon_seconds: 1.0
+  #   root: /workspace/shield-vio/models/horizon_1s
+  #   split_config: /workspace/shield-vio/configs/datasets/euroc_paper_v1.yaml
+  #   expected_sha256: <64-hex manifest checksum>
+  []

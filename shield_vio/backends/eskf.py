@@ -45,6 +45,33 @@ class ESKFBackend:
         self._filter.last_innovation = None
         return self.snapshot()
 
+    def set_biases(
+        self,
+        accel_bias_m_s2: np.ndarray,
+        gyro_bias_rad_s: np.ndarray,
+        covariance: np.ndarray | None = None,
+    ) -> None:
+        """Set retained bias estimates and optionally their 6x6 covariance."""
+        self._require_initialized()
+        accel = np.asarray(accel_bias_m_s2, dtype=float).reshape(3)
+        gyro = np.asarray(gyro_bias_rad_s, dtype=float).reshape(3)
+        if not np.all(np.isfinite(accel)) or not np.all(np.isfinite(gyro)):
+            raise ValueError("IMU biases must be finite 3-vectors")
+        bias_covariance = None
+        if covariance is not None:
+            bias_covariance = np.asarray(covariance, dtype=float)
+            if (
+                bias_covariance.shape != (6, 6)
+                or not np.all(np.isfinite(bias_covariance))
+                or not np.allclose(bias_covariance, bias_covariance.T, atol=1e-10)
+                or np.min(np.linalg.eigvalsh(bias_covariance)) < -1e-10
+            ):
+                raise ValueError("bias covariance must be finite, symmetric, and PSD 6x6")
+        self._state.accel_bias = accel.copy()
+        self._state.gyro_bias = gyro.copy()
+        if bias_covariance is not None:
+            self._state.covariance[9:15, 9:15] = bias_covariance
+
     def initialize_from_stationary_imu(
         self,
         accelerations: np.ndarray,

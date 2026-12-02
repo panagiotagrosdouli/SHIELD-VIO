@@ -117,7 +117,7 @@ python scripts/run_scenario_suite.py --num-seeds 20 --output results/scenario_su
 | Navigation shield | Closed-loop Unit Validation |
 | Multi-seed degradations | Synthetic Validation |
 | EuRoC / TUM-VI | Υπάρχουν adapters, split/protocol υποδομή και επιμέρους smoke evidence· εκκρεμεί confirmatory αξιολόγηση πολλών ακολουθιών |
-| ROS 2 / Gazebo / Nav2 | Εκκρεμεί η υλοποίηση native packages και η εκτέλεση σε κατάλληλο περιβάλλον Jazzy/Harmonic |
+| ROS 2 / Gazebo / Nav2 | Native source, interfaces, launch/config, Docker και CI υποδομή υλοποιήθηκαν· build και προσομοίωση δεν εκτελέστηκαν στο τρέχον Debian 13 |
 | Hardware | Δεν εκτελέστηκε· απαιτεί ανεξάρτητη επικύρωση |
 
 ## Περιορισμοί
@@ -126,9 +126,13 @@ python scripts/run_scenario_suite.py --num-seeds 20 --output results/scenario_su
 - Τα υπάρχοντα public-data runs είναι smoke/development evidence· δεν έχει ολοκληρωθεί το frozen multi-sequence confirmatory protocol.
 - Η logistic detector δεν έχει benchmark σε πραγματικά failure data.
 - Conformal coverage εξαρτάται από calibration assumptions.
-- Το ROS 2, η Gazebo simulation και το Nav2 integration δεν έχουν υλοποιηθεί σε native packages· δεν εκτελέστηκαν hardware experiments.
+- Το ROS 2, η Gazebo simulation και το Nav2 integration δεν έχουν επαληθευτεί με build ή εκτέλεση στο τρέχον περιβάλλον· δεν εκτελέστηκαν hardware experiments.
 - Η navigation shield είναι supervisory research logic και όχι formally verified controller.
 
 ## Υπεύθυνη χρήση
 
 Το SHIELD-VIO δεν πρέπει να χρησιμοποιείται ως αυτόνομος μηχανισμός ασφάλειας πραγματικού οχήματος ή ρομπότ χωρίς ανεξάρτητη επικύρωση, fail-safe control και domain-specific certification.
+
+## Native ROS 2 workspace
+
+Το `ros2_ws/src/` περιέχει δέκα packages με custom messages/services/actions, lifecycle estimator/health/predictor/supervisor, TF2 και odometry, Gazebo robot/world με παραμετροποιήσιμες degradations, Nav2 protected/unprotected bringup, RViz2 και benchmark utilities. Οι παράμετροι replay είναι ενδεικτικές και πρέπει να αντικατασταθούν από checked calibration. Ο predictor δεν ξεκινά χωρίς checksum-verified calibrated models. Ακριβείς εντολές, έλεγχοι και pending εργασίες υπάρχουν στο [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). Τα αποτελέσματα OpenVINS δεν αποτελούν επικύρωση του εσωτερικού ESKF.

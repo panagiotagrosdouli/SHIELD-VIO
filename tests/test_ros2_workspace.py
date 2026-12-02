@@ -1,0 +1,110 @@
+"""Source-level integrity checks for ROS assets on hosts without ROS installed."""
+from __future__ import annotations
+
+import ast
+import json
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import yaml
+import pytest
+from scripts.compare_matched_navigation_runs import load_run
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ROS_SRC = ROOT / "ros2_ws" / "src"
+EXPECTED_PACKAGES = {
+    "shield_vio_interfaces",
+    "shield_vio_estimator",
+    "shield_vio_health_monitor",
+    "shield_vio_failure_predictor",
+    "shield_vio_supervisor",
+    "shield_vio_description",
+    "shield_vio_gazebo",
+    "shield_vio_navigation",
+    "shield_vio_bringup",
+    "shield_vio_benchmark",
+}
+
+
+def test_ros_workspace_contains_all_requested_packages_and_parseable_manifests() -> None:
+    found = set()
+    for package_xml in ROS_SRC.glob("*/package.xml"):
+        root = ET.parse(package_xml).getroot()
+        found.add(root.findtext("name"))
+        assert root.findtext("maintainer")
+        assert root.findtext("license")
+    assert found == EXPECTED_PACKAGES
+
+
+def test_ros_python_sources_and_launch_files_parse() -> None:
+    for source in ROS_SRC.rglob("*.py"):
+        ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
+
+
+def test_ros_parameter_and_bridge_yaml_parse() -> None:
+    files = list(ROS_SRC.rglob("*.yaml"))
+    assert files
+    for path in files:
+        payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert payload is not None, path
+
+
+def test_xacro_and_gazebo_world_are_well_formed_xml() -> None:
+    ET.parse(ROS_SRC / "shield_vio_description/urdf/shield_mobile.urdf.xacro")
+    ET.parse(ROS_SRC / "shield_vio_gazebo/worlds/shield_world.sdf")
+
+
+def test_nav2_commands_cannot_bypass_supervisor_gate() -> None:
+    params = yaml.safe_load(
+        (ROS_SRC / "shield_vio_navigation/config/nav2.yaml").read_text(encoding="utf-8")
+    )
+    controller = params["controller_server"]["ros__parameters"]
+    smoother = params["velocity_smoother"]["ros__parameters"]
+    supervisor = (ROS_SRC / "shield_vio_supervisor/shield_vio_supervisor/node.py").read_text(
+        encoding="utf-8"
+    )
+    assert controller["cmd_vel_topic"] == "/cmd_vel_nav"
+    assert smoother["cmd_vel_in_topic"] == "/cmd_vel_nav"
+    assert smoother["cmd_vel_out_topic"] == "/cmd_vel_smoothed"
+    assert '"/cmd_vel_smoothed"' in supervisor
+    assert '"/cmd_vel"' in supervisor
+
+
+def test_failure_predictor_requires_sealed_calibrated_model_artifacts() -> None:
+    node = (
+        ROS_SRC / "shield_vio_failure_predictor/shield_vio_failure_predictor/node.py"
+    ).read_text(encoding="utf-8")
+    assert "no synthetic/untrained fallback is permitted" in node
+    assert "expected_sha256" in node
+    assert "output.calibrated = True" in node
+
+
+def test_paired_navigation_metrics_reject_unmatched_or_incomplete_runs(tmp_path: Path) -> None:
+    run = {
+        "mode": "protected",
+        "mission_status": "succeeded",
+        "mission_id": "test-fixture",
+        "sequence_id": "fixture-sequence",
+        "scenario_id": "fixture-degradation",
+        "seed": 7,
+        "trial": 0,
+        "completion_time_s": 12.0,
+        "path_length_m": 5.0,
+        "collision_count": 0,
+        "near_miss_count": 0,
+        "terminal_estimator_error_m": 0.1,
+        "integrated_estimator_error_m_s": 0.2,
+        "intervention_duration_s": 1.0,
+        "estimator_failure_duration_s": 0.0,
+        "rosbag_sha256": "a" * 64,
+        "parameters_sha256": "b" * 64,
+        "calibration_sha256": "c" * 64,
+    }
+    path = tmp_path / "run.json"
+    path.write_text(json.dumps(run), encoding="utf-8")
+    assert load_run(path, "protected")["mission_id"] == "test-fixture"
+    with pytest.raises(ValueError, match="did not complete"):
+        incomplete = {**run, "mission_status": "aborted"}
+        path.write_text(json.dumps(incomplete), encoding="utf-8")
+        load_run(path, "protected")

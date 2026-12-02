@@ -226,6 +226,8 @@ does not confirm H1-H5.
 | `shield_vio/navigation/`, `safety/` | Supervisory intervention |
 | `scripts/`, `configs/`, `tests/` | Executable protocols and regression checks |
 | `docs/publication/` | Publication-facing design and evidence |
+| `ros2_ws/src/` | ROS 2 Jazzy interfaces, estimator, health, predictor, supervisor, simulation, Nav2, bringup and benchmark packages |
+| `Dockerfile`, `docker-compose.yml` | Ubuntu 24.04 / Jazzy / Gazebo Harmonic development image |
 | `.github/workflows/` | CI and public-data replay workflows |
 
 For external replay, see the [OpenVINS workflow](.github/workflows/openvins-real-euroc.yml). For detailed implementation status and remaining work, see [MASTER_PROGRESS.md](MASTER_PROGRESS.md).
@@ -236,9 +238,15 @@ For external replay, see the [OpenVINS workflow](.github/workflows/openvins-real
 - Establish failure-positive public-data development sequences, then freeze predictors and calibration before held-out evaluation.
 - Complete multi-sequence EuRoC and TUM-VI evaluation, closest-prior-art comparisons, ablations and distribution-shift tests.
 - Evaluate protection in estimator-error-coupled closed-loop scenarios at matched mission completion.
-- Implement and verify the ROS 2 Jazzy, Gazebo Harmonic, Nav2, Docker and RViz2 integrations in a supported robotics environment.
+- Compile and execute the new ROS 2 Jazzy, Gazebo Harmonic and Nav2 integrations in a supported robotics environment; source-level code and CI infrastructure are now present, but not locally built or run here.
 
 SHIELD-VIO is a research prototype, not a certified safety controller or production VIO system. Conformal coverage is assumption-dependent; arbitrary domain shift does not preserve it. Do not rely on this software as a standalone physical safety mechanism.
+
+## ROS 2 and simulation status
+
+The native workspace contains the requested ten packages, custom ROS interfaces, a C++17 health liveness node, lifecycle-managed Python estimator/predictor/supervisor nodes, TF2 and odometry output, a Gazebo Harmonic robot/world with sensor degradation profiles, Nav2 configuration, and a final velocity command gate. ROS source, YAML/XML, and package setup metadata passed source-level checks; Jazzy compilation, Gazebo execution, and Nav2 missions have **not** been verified in this Debian 13 environment. The example simulation intrinsics/extrinsics are model-derived nominal values and require runtime calibration verification. The predictor intentionally fails lifecycle configuration until checksum-sealed calibrated model artifacts are supplied.
+
+For setup, replay, protected/unprotected launches, dataset provenance checks, and exact verification boundaries, see [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). Do not report external OpenVINS results as validation of the internal ESKF.
 
 ## Contributing
 

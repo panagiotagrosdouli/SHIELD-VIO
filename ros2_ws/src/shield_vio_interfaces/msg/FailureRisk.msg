@@ -1,0 +1,9 @@
+std_msgs/Header header
+string model_set_id
+float32[] horizons_s
+float32[] raw_probabilities
+float32[] calibrated_probabilities
+float32[] thresholds
+bool valid
+bool calibrated
+string status_message

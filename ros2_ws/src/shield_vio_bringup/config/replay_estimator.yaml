@@ -1,0 +1,17 @@
+shield_vio_estimator:
+  ros__parameters:
+    topics.imu: /imu0
+    topics.left_image: /cam0/image_raw
+    topics.right_image: /cam1/image_raw
+    frames.odom: odom
+    frames.base: base_link
+    synchronization.slop_s: 0.008
+    synchronization.max_camera_imu_lag_s: 0.020
+    # Replace with the selected sequence's checked camera/IMU calibration.
+    camera.left_K: [460.0, 0.0, 320.0, 0.0, 460.0, 240.0, 0.0, 0.0, 1.0]
+    camera.right_K: [460.0, 0.0, 320.0, 0.0, 460.0, 240.0, 0.0, 0.0, 1.0]
+    camera.rotation_right_left: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    camera.translation_right_left_m: [-0.11, 0.0, 0.0]
+    camera.transform_base_camera: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    imu.rotation_base_imu: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    imu.gravity_mps2: [0.0, 0.0, -9.80665]

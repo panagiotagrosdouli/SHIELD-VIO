@@ -1,0 +1,18 @@
+shield_vio_estimator:
+  ros__parameters:
+    topics.imu: /shield_vio/degraded/imu
+    topics.left_image: /shield_vio/degraded/left/image_raw
+    topics.right_image: /shield_vio/degraded/right/image_raw
+    frames.odom: odom
+    frames.base: base_link
+    synchronization.slop_s: 0.008
+    synchronization.max_camera_imu_lag_s: 0.020
+    # Geometric nominal derived from horizontal_fov=0.96, 640x480, baseline=0.11 m.
+    # Validate renderer optical-frame behavior and distortion before scientific use.
+    camera.left_K: [607.0, 0.0, 320.0, 0.0, 607.0, 240.0, 0.0, 0.0, 1.0]
+    camera.right_K: [607.0, 0.0, 320.0, 0.0, 607.0, 240.0, 0.0, 0.0, 1.0]
+    camera.rotation_right_left: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    camera.translation_right_left_m: [0.11, 0.0, 0.0]
+    camera.transform_base_camera: [0.0, 0.0, 1.0, 0.16, -1.0, 0.0, 0.0, 0.055, 0.0, -1.0, 0.0, 0.22, 0.0, 0.0, 0.0, 1.0]
+    imu.rotation_base_imu: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    imu.gravity_mps2: [0.0, 0.0, -9.80665]

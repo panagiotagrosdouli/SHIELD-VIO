@@ -1,0 +1,10 @@
+uint8 CLEAR_COSTMAPS=0
+uint8 REQUEST_RELOCALIZATION=1
+uint8 REPLAN=2
+uint8 behavior
+string reason
+---
+bool success
+string message
+---
+string state

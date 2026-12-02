@@ -1,0 +1,14 @@
+std_msgs/Header header
+uint8 NORMAL=0
+uint8 SLOW=1
+uint8 HOLD=2
+uint8 HALT=3
+uint8 EMERGENCY_STOP=4
+uint8 level
+float32 speed_fraction
+float32 peak_failure_probability
+float32 risk_age_s
+bool navigation_cancelled
+bool emergency_stop_active
+bool relocalization_requested
+string reason
