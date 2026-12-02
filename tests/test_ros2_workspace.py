@@ -34,6 +34,14 @@ def test_ros_workspace_contains_all_requested_packages_and_parseable_manifests()
         found.add(root.findtext("name"))
         assert root.findtext("maintainer")
         assert root.findtext("license")
+        declared: dict[str, set[str]] = {}
+        for dependency in root:
+            if dependency.tag == "depend" or dependency.tag.endswith("_depend"):
+                declared.setdefault(dependency.text or "", set()).add(dependency.tag)
+        assert all(
+            not ("depend" in tags and len(tags) > 1)
+            for tags in declared.values()
+        ), package_xml
     assert found == EXPECTED_PACKAGES
 
 
