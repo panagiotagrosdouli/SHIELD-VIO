@@ -59,7 +59,9 @@ def test_ros_parameter_and_bridge_yaml_parse() -> None:
 
 
 def test_xacro_and_gazebo_world_are_well_formed_xml() -> None:
-    ET.parse(ROS_SRC / "shield_vio_description/urdf/shield_mobile.urdf.xacro")
+    xacro_path = ROS_SRC / "shield_vio_description/urdf/shield_mobile.urdf.xacro"
+    xacro = ET.parse(xacro_path)
+    assert not any(node.attrib.get("name") == "pi" for node in xacro.iter())
     ET.parse(ROS_SRC / "shield_vio_gazebo/worlds/shield_world.sdf")
 
 
