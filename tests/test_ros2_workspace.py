@@ -61,12 +61,14 @@ def test_nav2_commands_cannot_bypass_supervisor_gate() -> None:
     )
     controller = params["controller_server"]["ros__parameters"]
     smoother = params["velocity_smoother"]["ros__parameters"]
+    behavior = params["behavior_server"]["ros__parameters"]
     supervisor = (ROS_SRC / "shield_vio_supervisor/shield_vio_supervisor/node.py").read_text(
         encoding="utf-8"
     )
     assert controller["cmd_vel_topic"] == "/cmd_vel_nav"
     assert smoother["cmd_vel_in_topic"] == "/cmd_vel_nav"
     assert smoother["cmd_vel_out_topic"] == "/cmd_vel_smoothed"
+    assert behavior["cmd_vel_topic"] == "/cmd_vel_smoothed"
     assert '"/cmd_vel_smoothed"' in supervisor
     assert '"/cmd_vel"' in supervisor
 
