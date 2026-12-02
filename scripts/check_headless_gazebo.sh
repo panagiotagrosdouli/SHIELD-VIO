@@ -2,7 +2,7 @@
 # Launch the real ROS-Gazebo sensor path and require observed sensor messages.
 set -euo pipefail
 source /opt/ros/jazzy/setup.bash
-source ros2_ws/install/setup.bash
+source install/setup.bash
 evidence_dir="${SHIELD_VIO_EVIDENCE_DIR:-${TMPDIR:-/tmp}/shield-vio-ros-evidence}"
 mkdir -p "$evidence_dir"
 log_file="$evidence_dir/gazebo-estimator-launch.log"

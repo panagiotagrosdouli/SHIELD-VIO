@@ -32,7 +32,7 @@ jobs:
       - name: Test ROS packages
         run: |
           source /opt/ros/jazzy/setup.bash
-          source ros2_ws/install/setup.bash
+          source install/setup.bash
           colcon test --base-paths ros2_ws/src --event-handlers console_direct+
           colcon test-result --verbose
       - name: Run Python regression suite

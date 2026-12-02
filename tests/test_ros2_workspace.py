@@ -107,6 +107,9 @@ def test_headless_estimation_launch_runs_real_sensor_and_health_path() -> None:
     assert "wheel odometry frames must be odom/base_link" in checker_source
     assert "errors = list(self.errors)" in checker_source
     assert "check_estimator_runtime" in runtime_script
+    workflow = (ROOT / ".github/workflows/ros2-jazzy.yml").read_text(encoding="utf-8")
+    assert "source install/setup.bash" in workflow
+    assert "ros2_ws/install/setup.bash" not in workflow
 
 
 def test_failure_predictor_requires_sealed_calibrated_model_artifacts() -> None:
