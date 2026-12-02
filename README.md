@@ -60,10 +60,10 @@ The current checkout adds a mathematically standard SO(3) covariance reset after
 | OpenVINS | Reproducible external replay workflow and archived smoke evidence; not validation of the internal ESKF |
 | Failure prediction, calibration, navigation shield | Python research components and synthetic/software tests; confirmatory protective utility is pending |
 | EuRoC and TUM-VI | Protocol and split infrastructure exist; frozen multi-sequence confirmatory evaluation is pending |
-| Native ROS 2 Jazzy, Gazebo Harmonic, Nav2, Docker, RViz2 | **Pending implementation and runtime verification** |
-| Local software checks | 324 tests passed, 1 skipped; Ruff passed; repository-wide Black check currently fails because 162 files would be reformatted |
+| Native ROS 2 Jazzy, Gazebo Harmonic, Nav2, Docker, RViz2 | Implemented; all 10 ROS packages compiled in Jazzy CI; package tests and Gazebo runtime verification are pending |
+| Local software checks | 346 tests passed, 2 skipped locally (the ROS lifecycle test skips without rclpy); targeted Ruff and source checks pass; repository-wide Black check still reports 162 pre-existing formatting changes |
 
-The ROS 2 and simulator rows describe actual repository state, not planned test results. No new dataset figures, benchmark numbers, or demonstration recordings were generated for this audit.
+The 10-package Jazzy build passed in [ROS workflow run 46973936529](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46973936529). Its following `colcon test` step did not execute because the workflow sourced the wrong install path; the corrected run is [46974111218](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46974111218). A follow-up run exposed that seven ament_python packages contained no discoverable package tests. Seven package-level tests and pytest test dependencies have now been added; [run 46975520611](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46975520611) is verifying them. The headless sensor/estimator audit is therefore not yet runtime-validated. No new dataset figures, benchmark numbers, or demonstration recordings were generated.
 
 ## Architecture
 
@@ -238,13 +238,13 @@ For external replay, see the [OpenVINS workflow](.github/workflows/openvins-real
 - Establish failure-positive public-data development sequences, then freeze predictors and calibration before held-out evaluation.
 - Complete multi-sequence EuRoC and TUM-VI evaluation, closest-prior-art comparisons, ablations and distribution-shift tests.
 - Evaluate protection in estimator-error-coupled closed-loop scenarios at matched mission completion.
-- Compile and execute the new ROS 2 Jazzy, Gazebo Harmonic and Nav2 integrations in a supported robotics environment; source-level code and CI infrastructure are now present, but not locally built or run here.
+- Run and repair the ROS package tests and headless Gazebo/estimator runtime audit; then execute a Nav2 mission in the compatible environment.
 
 SHIELD-VIO is a research prototype, not a certified safety controller or production VIO system. Conformal coverage is assumption-dependent; arbitrary domain shift does not preserve it. Do not rely on this software as a standalone physical safety mechanism.
 
 ## ROS 2 and simulation status
 
-The native workspace contains the requested ten packages, custom ROS interfaces, a C++17 health liveness node, lifecycle-managed Python estimator/predictor/supervisor nodes, TF2 and odometry output, a Gazebo Harmonic robot/world with sensor degradation profiles, Nav2 configuration, and a final velocity command gate. ROS source, YAML/XML, and package setup metadata passed source-level checks; Jazzy compilation, Gazebo execution, and Nav2 missions have **not** been verified in this Debian 13 environment. The example simulation intrinsics/extrinsics are model-derived nominal values and require runtime calibration verification. The predictor intentionally fails lifecycle configuration until checksum-sealed calibrated model artifacts are supplied.
+The native workspace contains the requested ten packages, custom ROS interfaces, a C++17 health liveness node, lifecycle-managed Python estimator/predictor/supervisor nodes, TF2 and odometry output, a Gazebo Harmonic robot/world with sensor degradation profiles, Nav2 configuration, and a final velocity command gate. ROS source, YAML/XML, and package metadata passed source-level checks. All ten packages compiled in the Noble/Jazzy container in the run linked above; `colcon test` with package-level tests and the Gazebo sensor/estimator runtime audit are pending [run 46975520611](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/46975520611). Gazebo execution and Nav2 missions have **not** yet been verified. The example simulation intrinsics/extrinsics are model-derived nominal values and require runtime calibration verification. The predictor intentionally fails lifecycle configuration until checksum-sealed calibrated model artifacts are supplied.
 
 For setup, replay, protected/unprotected launches, dataset provenance checks, and exact verification boundaries, see [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). Do not report external OpenVINS results as validation of the internal ESKF.
 
