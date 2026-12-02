@@ -15,12 +15,12 @@ jobs:
       - name: Install ROS package dependencies
         run: |
           apt-get update
-          apt-get install -y python3-opencv python3-colcon-common-extensions ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-ros-gz ros-jazzy-rviz2
+          apt-get install -y python3-opencv python3-matplotlib python3-pil python3-pytest python3-colcon-common-extensions ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-ros-gz ros-jazzy-rviz2
           if [ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]; then rosdep init; fi
           rosdep update
           rosdep install --from-paths ros2_ws/src --ignore-src --rosdistro jazzy -r -y
       - name: Install SHIELD-VIO Python package
-        run: python3 -m pip install --break-system-packages -e '.[dev,dataset]'
+        run: python3 -m pip install --break-system-packages --no-deps -e .
       - name: Build all ROS packages
         run: |
           source /opt/ros/jazzy/setup.bash
