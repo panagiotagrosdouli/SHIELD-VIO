@@ -232,6 +232,16 @@ class DegradationConfig:
         for value in (self.camera_dropout_probability, self.imu_dropout_probability):
             if not np.isfinite(value) or not 0.0 <= value <= 1.0:
                 raise ValueError("dropout probabilities must be in [0, 1]")
+        photometric = (
+            self.camera_brightness_scale,
+            self.camera_gamma,
+            self.camera_contrast_scale,
+            self.camera_noise_std_px,
+            self.accel_noise_std_mps2,
+            self.gyro_noise_std_rps,
+        )
+        if not np.all(np.isfinite(photometric)):
+            raise ValueError("photometric scales and sensor noise must be finite")
         if self.camera_brightness_scale < 0.0 or self.camera_gamma <= 0.0:
             raise ValueError("camera brightness must be non-negative and gamma positive")
         if self.camera_contrast_scale < 0.0 or self.camera_motion_blur_px < 0:

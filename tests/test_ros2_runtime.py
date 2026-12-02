@@ -119,6 +119,8 @@ def test_sensor_dropout_and_invalid_degradation_config() -> None:
     assert degrader.imu(100, np.zeros(3), np.zeros(3)) is None
     with pytest.raises(ValueError, match="dropout probabilities"):
         DegradationConfig(camera_dropout_probability=1.1)
+    with pytest.raises(ValueError, match="must be finite"):
+        DegradationConfig(camera_brightness_scale=float("nan"))
 
 
 def test_stereo_core_initializes_from_stationary_gravity_and_gyro_bias() -> None:
