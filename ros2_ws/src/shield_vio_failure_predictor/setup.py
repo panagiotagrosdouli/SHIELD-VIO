@@ -12,7 +12,7 @@ setup(
         ("share/" + package_name + "/launch", glob("launch/*.launch.py")),
     ],
     install_requires=["setuptools", "PyYAML"],
-    zip_safe=True,
+    extras_require={"test": ["pytest"]}, zip_safe=True,
     maintainer="Panagiota Grosdouli",
     maintainer_email="75089541+panagiotagrosdouli@users.noreply.github.com",
     description="Inference-only ROS 2 node for sealed, calibrated SHIELD-VIO predictors.",

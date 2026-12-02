@@ -15,7 +15,7 @@ setup(
         ("share/" + package_name + "/worlds", glob("worlds/*.sdf")),
     ],
     install_requires=["setuptools", "numpy"],
-    zip_safe=True,
+    extras_require={"test": ["pytest"]}, zip_safe=True,
     maintainer="Panagiota Grosdouli",
     maintainer_email="75089541+panagiotagrosdouli@users.noreply.github.com",
     description="Gazebo Harmonic mobile robot bridge and seeded sensor degradation node.",

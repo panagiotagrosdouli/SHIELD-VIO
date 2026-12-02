@@ -11,5 +11,6 @@
   <exec_depend>shield_vio_failure_predictor</exec_depend><exec_depend>shield_vio_supervisor</exec_depend>
   <exec_depend>shield_vio_gazebo</exec_depend><exec_depend>shield_vio_navigation</exec_depend>
   <exec_depend>shield_vio_description</exec_depend><exec_depend>rviz2</exec_depend>
+  <test_depend>python3-pytest</test_depend>
   <export><build_type>ament_python</build_type></export>
 </package>

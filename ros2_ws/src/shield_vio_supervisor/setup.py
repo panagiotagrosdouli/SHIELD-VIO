@@ -13,7 +13,7 @@ setup(
         ("share/" + package_name + "/config", glob("config/*.yaml")),
     ],
     install_requires=["setuptools", "numpy"],
-    zip_safe=True,
+    extras_require={"test": ["pytest"]}, zip_safe=True,
     maintainer="Panagiota Grosdouli",
     maintainer_email="75089541+panagiotagrosdouli@users.noreply.github.com",
     description="Risk-aware Nav2 speed limit, cancellation, relocalization and stop supervisor.",
