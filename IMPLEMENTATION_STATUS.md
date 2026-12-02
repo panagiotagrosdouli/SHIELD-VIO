@@ -43,7 +43,7 @@
 
 ## Environment limits
 
-The active machine is Debian 13, non-root. `colcon`, `ros2`, `gz`, and `docker` are absent, and `sudo -n` is unavailable. ROS 2 Jazzy targets Ubuntu 24.04; installing it into this machine was not permitted by the available privileges and would not be the supported target environment. `datasets/` contains no EuRoC or TUM-VI sequences. Therefore local Jazzy compilation, Gazebo and Nav2 runs, dataset downloads/replays, and demonstrations were not possible. The added GitHub Actions job is the compatible external verification path; its result must be inspected after a push and must not be presumed successful.
+The active machine is Debian 13, non-root. `colcon`, `ros2`, `gz`, and `docker` are absent, and `sudo -n` is unavailable. ROS 2 Jazzy targets Ubuntu 24.04; installing it into this machine was not permitted by the available privileges and would not be the supported target environment. `datasets/` contains no EuRoC or TUM-VI sequences. Therefore local Jazzy compilation, Gazebo and Nav2 runs, dataset downloads/replays, and demonstrations were not possible. The GitHub Python CI completed successfully for the initial uploaded integration commit. The first ROS workflow remains in progress at its `setup-ros` step; after it stayed there for more than ten minutes, the branch workflow was changed to a prepared Noble/Jazzy container image. That container workflow change has not yet been executed, so ROS compilation is still unverified.
 
 ## Reproduction commands
 
