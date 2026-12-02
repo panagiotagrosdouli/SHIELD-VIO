@@ -161,34 +161,37 @@ class RuntimeAudit(Node):
             self.tf_edges.add((transform.header.frame_id.lstrip("/"), transform.child_frame_id.lstrip("/")))
 
     def report(self) -> dict:
+        # A report is also sampled during startup; missing-but-not-yet-arrived
+        # TF/diagnostic data must not become a permanent error on later samples.
+        errors = list(self.errors)
         expected = ("imu_raw", "imu_degraded", "left_raw", "right_raw", "left_degraded",
                     "right_degraded", "scan", "wheel_odom", "odometry", "health", "features",
                     "diagnostics", "tf_messages")
         missing = [key for key in expected if self.counts[key] == 0]
         if not {("base_link", "imu_link"), ("base_link", "stereo_left_link"),
                 ("base_link", "stereo_right_link")}.issubset(self.tf_edges):
-            self.errors.append("robot_state_publisher TF tree lacks base-to-IMU/stereo sensor transforms")
+            errors.append("robot_state_publisher TF tree lacks base-to-IMU/stereo sensor transforms")
         tf_frames = {frame for edge in self.tf_edges for frame in edge}
         for key in ("imu_raw", "left_raw", "right_raw", "scan"):
             if self.frames[key] and not self.frames[key].issubset(tf_frames):
-                self.errors.append(
+                errors.append(
                     f"{key}: sensor frame(s) {sorted(self.frames[key])} are absent from observed TF tree"
                 )
         for raw, degraded in (("imu_raw", "imu_degraded"), ("left_raw", "left_degraded"),
                               ("right_raw", "right_degraded")):
             if self.frames[raw] and self.frames[degraded] and self.frames[raw] != self.frames[degraded]:
-                self.errors.append(f"{degraded}: relay changed frame_id from source {raw}")
+                errors.append(f"{degraded}: relay changed frame_id from source {raw}")
         if ("odom", "base_link") not in self.tf_edges:
-            self.errors.append("estimator did not broadcast odom-to-base_link TF")
+            errors.append("estimator did not broadcast odom-to-base_link TF")
         if "shield_vio/estimator" not in self.diagnostic_names:
-            self.errors.append("estimator diagnostic status was not observed")
+            errors.append("estimator diagnostic status was not observed")
         return {"observed_message_counts": dict(self.counts), "timestamp_ranges_ns": self.stamp_ranges,
                 "sensor_frames": {key: sorted(value) for key, value in self.frames.items()},
                 "tf_edges": sorted([list(edge) for edge in self.tf_edges]),
                 "diagnostic_names": sorted(self.diagnostic_names), "odometry": self.odom_summary,
                 "health": self.health_summary, "causal_features": self.feature_summary,
-                "missing_streams": missing, "runtime_assertion_errors": self.errors,
-                "passed": not missing and not self.errors}
+                "missing_streams": missing, "runtime_assertion_errors": errors,
+                "passed": not missing and not errors}
 
 
 def main(args=None) -> int:

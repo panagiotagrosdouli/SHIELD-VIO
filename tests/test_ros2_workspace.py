@@ -105,6 +105,7 @@ def test_headless_estimation_launch_runs_real_sensor_and_health_path() -> None:
     assert "max_source_timestamp_ns" in checker_source
     assert "sensor frame(s)" in checker_source
     assert "wheel odometry frames must be odom/base_link" in checker_source
+    assert "errors = list(self.errors)" in checker_source
     assert "check_estimator_runtime" in runtime_script
 
 
