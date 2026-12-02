@@ -7,6 +7,22 @@ def skew(v: np.ndarray) -> np.ndarray:
     x, y, z = np.asarray(v, dtype=float).reshape(3)
     return np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]], dtype=float)
 
+def so3_right_jacobian(delta: np.ndarray) -> np.ndarray:
+    """Right Jacobian used to reset covariance after a right SO(3) injection."""
+    delta = np.asarray(delta, dtype=float).reshape(3)
+    if not np.all(np.isfinite(delta)):
+        raise ValueError("rotation correction must be finite")
+    angle = float(np.linalg.norm(delta))
+    cross = skew(delta)
+    if angle < 1e-4:
+        angle2 = angle * angle
+        return np.eye(3) - (0.5 - angle2 / 24.0) * cross + (1.0 / 6.0 - angle2 / 120.0) * (cross @ cross)
+    return (
+        np.eye(3)
+        - ((1.0 - np.cos(angle)) / angle**2) * cross
+        + ((angle - np.sin(angle)) / angle**3) * (cross @ cross)
+    )
+
 def normalize_quaternion(q: np.ndarray) -> np.ndarray:
     q = np.asarray(q, dtype=float).reshape(4)
     n = np.linalg.norm(q)

@@ -4,6 +4,14 @@
 
 Το αποθετήριο είναι ερευνητικό πρωτότυπο. Δεν δηλώνει state-of-the-art αποτελέσματα και δεν αναφέρει benchmark αριθμούς χωρίς αναπαραγώγιμα πειράματα.
 
+## Κανονικό ελληνικό README
+
+Για την πλήρη και ενημερωμένη περιγραφή, δείτε το [README_GR.md](README_GR.md), το οποίο καλύπτει την επιστημονική διατύπωση, τα υλοποιημένα στοιχεία και τα όρια των διαθέσιμων τεκμηρίων.
+
+Η υλοποίηση παραμένει ερευνητικό πρωτότυπο. Η απόκλιση του εσωτερικού stereo ESKF δεν έχει επιλυθεί. Το OpenVINS είναι ανεξάρτητο εξωτερικό backend και τα αποτελέσματά του δεν επικυρώνουν τον εσωτερικό estimator. Τα native ROS 2 Jazzy, Gazebo Harmonic και Nav2 packages εκκρεμούν.
+
+Δείτε το [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) για ελεγμένες εντολές, test results και ακριβή κατάλογο εκκρεμοτήτων.
+
 ## Εκκίνηση
 
 ```bash
@@ -12,9 +20,3 @@ pytest -q
 python scripts/run_synthetic_experiment.py --scenario nominal --seed 7
 python scripts/make_demo_gif.py
 ```
-
-Implemented: ESKF scaffold, quaternion/covariance utilities, uncertainty metrics, visual quality, IMU consistency, safety shield, ATE/RPE, synthetic demo.
-
-Prototype: synthetic degradation experiments and GIF/video generation.
-
-Planned: EuRoC/TUM-VI/KITTI benchmarks, ROS2 node, RViz, hardware validation, website.

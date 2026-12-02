@@ -10,7 +10,13 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from shield_vio.core.math import quat_multiply, quat_to_rot, skew, small_angle_quat
+from shield_vio.core.math import (
+    quat_multiply,
+    quat_to_rot,
+    skew,
+    small_angle_quat,
+    so3_right_jacobian,
+)
 from shield_vio.estimation.state import VIOState
 
 
@@ -72,19 +78,6 @@ def cloned_linear_update(
     return k @ r, (posterior + posterior.T) / 2, float(r @ np.linalg.solve(s, r))
 
 
-def _so3_right_jacobian(vector: np.ndarray) -> np.ndarray:
-    """Right Jacobian of Exp, stable for small correction angles."""
-    angle = float(np.linalg.norm(vector))
-    a = skew(vector)
-    if angle < 1e-4:
-        return np.eye(3) - (0.5 - angle**2 / 24) * a + (1 / 6 - angle**2 / 120) * (a @ a)
-    return (
-        np.eye(3)
-        - (1 - np.cos(angle)) / angle**2 * a
-        + (angle - np.sin(angle)) / angle**3 * (a @ a)
-    )
-
-
 def relative_pose_residual(
     position: np.ndarray,
     rotation: np.ndarray,
@@ -109,7 +102,7 @@ def relative_pose_residual(
     if np.linalg.norm(error) >= np.pi - 1e-5:
         raise ValueError("relative rotation residual too close to log branch cut")
     # Log(Exp(-eta) Exp(error)) has derivative -J_l(error)^-1 eta.
-    left_inverse = np.linalg.solve(_so3_right_jacobian(-error), np.eye(3))
+    left_inverse = np.linalg.solve(so3_right_jacobian(-error), np.eye(3))
     h_rotation = np.zeros((3, 21))
     h_rotation[:, 6:9] = left_inverse
     h_rotation[:, 18:21] = -left_inverse @ relative_rotation.T
@@ -130,7 +123,7 @@ def reset_cloned_covariance(covariance: np.ndarray, correction: np.ndarray) -> n
         raise ValueError("invalid cloned reset dimensions")
     g = np.eye(21)
     for start in (6, 18):
-        g[start:start + 3, start:start + 3] = _so3_right_jacobian(dx[start:start + 3])
+        g[start:start + 3, start:start + 3] = so3_right_jacobian(dx[start:start + 3])
     result = g @ p @ g.T
     return (result + result.T) / 2
 

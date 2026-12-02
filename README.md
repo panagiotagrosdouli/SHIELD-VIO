@@ -50,6 +50,21 @@ Snapshot: **2026-11-24**, as recorded in [MASTER_PROGRESS.md](MASTER_PROGRESS.md
 
 Sources: [OpenVINS replay](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/45382473608), [paired internal estimator replay](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/45487903596). The runs use different estimator configurations and are not a controlled head-to-head performance comparison. No real-data failure-prediction superiority, calibration generalization, or protective-utility claim is established.
 
+## Implementation and verification status — 2026-12-02
+
+The current checkout adds a mathematically standard SO(3) covariance reset after ESKF attitude injection and a numerically stable near-identity rotation-error calculation. These changes pass the Python regression suite; they have **not** been evaluated on EuRoC or TUM-VI and do not resolve the internal estimator's documented divergence. The exact audit and reproduction record is [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+
+| Component | Status in this checkout |
+|---|---|
+| Internal ESKF and stereo pipeline | Research implementation; unit-tested math; real-data accuracy remains **unresolved / RED** |
+| OpenVINS | Reproducible external replay workflow and archived smoke evidence; not validation of the internal ESKF |
+| Failure prediction, calibration, navigation shield | Python research components and synthetic/software tests; confirmatory protective utility is pending |
+| EuRoC and TUM-VI | Protocol and split infrastructure exist; frozen multi-sequence confirmatory evaluation is pending |
+| Native ROS 2 Jazzy, Gazebo Harmonic, Nav2, Docker, RViz2 | **Pending implementation and runtime verification** |
+| Local software checks | 324 tests passed, 1 skipped; Ruff passed; repository-wide Black check currently fails because 162 files would be reformatted |
+
+The ROS 2 and simulator rows describe actual repository state, not planned test results. No new dataset figures, benchmark numbers, or demonstration recordings were generated for this audit.
+
 ## Architecture
 
 ```mermaid
@@ -217,11 +232,11 @@ For external replay, see the [OpenVINS workflow](.github/workflows/openvins-real
 
 ## Limitations and next steps
 
-- Diagnose and resolve internal estimator divergence on designated development data.
+- Internal stereo ESKF divergence remains unresolved. The latest archived correlation-aware development run is still substantially divergent; inspect [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [MASTER_PROGRESS.md](MASTER_PROGRESS.md) before making estimator-performance claims.
 - Establish failure-positive public-data development sequences, then freeze predictors and calibration before held-out evaluation.
 - Complete multi-sequence EuRoC and TUM-VI evaluation, closest-prior-art comparisons, ablations and distribution-shift tests.
 - Evaluate protection in estimator-error-coupled closed-loop scenarios at matched mission completion.
-- Validate runtime, ROS 2 integration and physical platforms separately.
+- Implement and verify the ROS 2 Jazzy, Gazebo Harmonic, Nav2, Docker and RViz2 integrations in a supported robotics environment.
 
 SHIELD-VIO is a research prototype, not a certified safety controller or production VIO system. Conformal coverage is assumption-dependent; arbitrary domain shift does not preserve it. Do not rely on this software as a standalone physical safety mechanism.
 

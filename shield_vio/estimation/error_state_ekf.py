@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from shield_vio.preintegration.imu_preintegrator import skew, so3_exp
+from shield_vio.core.math import so3_right_jacobian
 
 
 def quat_to_rot(q: np.ndarray) -> np.ndarray:
@@ -205,6 +206,9 @@ class ErrorStateEKF:
             joseph @ self.state.covariance @ joseph.T
             + gain @ measurement_covariance @ gain.T
         )
+        reset = np.eye(15)
+        reset[6:9, 6:9] = so3_right_jacobian(delta[6:9])
+        self.state.covariance = reset @ self.state.covariance @ reset.T
         self._stabilize()
         return float(residual @ np.linalg.solve(innovation_covariance, residual))
 

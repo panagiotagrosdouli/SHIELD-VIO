@@ -130,7 +130,21 @@ def _rotation_angle_deg(rotation: np.ndarray) -> float:
     matrix = np.asarray(rotation, dtype=float)
     trace = float(np.trace(matrix))
     cosine = float(np.clip((trace - 1.0) * 0.5, -1.0, 1.0))
-    return float(np.degrees(np.arccos(cosine)))
+    # arccos loses relative precision near identity: trace roundoff around
+    # 3 can become a spurious microradian attitude error. atan2 uses both
+    # symmetric and antisymmetric parts and remains well-conditioned there.
+    sine = 0.5 * float(
+        np.linalg.norm(
+            np.array(
+                [
+                    matrix[2, 1] - matrix[1, 2],
+                    matrix[0, 2] - matrix[2, 0],
+                    matrix[1, 0] - matrix[0, 1],
+                ]
+            )
+        )
+    )
+    return float(np.degrees(np.arctan2(sine, cosine)))
 
 
 def _estimate_rotations(quaternions_wxyz: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
