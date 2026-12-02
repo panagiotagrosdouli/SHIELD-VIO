@@ -80,6 +80,8 @@ class RuntimeAudit(Node):
         self._record_stamp(key, ns)
         if header.frame_id:
             self.frames[key].add(header.frame_id)
+        elif key in {"imu_raw", "left_raw", "right_raw", "scan"}:
+            self.errors.append(f"{key}: simulator message has no frame_id")
         if isinstance(msg, Image) and (msg.width <= 0 or msg.height <= 0 or not msg.data):
             self.errors.append(f"{key}: empty image payload")
         if isinstance(msg, Imu):
@@ -91,6 +93,10 @@ class RuntimeAudit(Node):
             self.left_stamp = ns
         elif key == "right_raw":
             self.right_stamp = ns
+        if key == "wheel_odom" and (header.frame_id != "odom" or msg.child_frame_id != "base_link"):
+            self.errors.append(
+                f"wheel odometry frames must be odom/base_link, got {header.frame_id}/{msg.child_frame_id}"
+            )
         if self.left_stamp and self.right_stamp and self.counts["left_raw"] == self.counts["right_raw"]:
             if abs(self.left_stamp - self.right_stamp) > 8_000_000:
                 self.errors.append("raw stereo image stamps differ by more than configured 8 ms")
@@ -162,6 +168,16 @@ class RuntimeAudit(Node):
         if not {("base_link", "imu_link"), ("base_link", "stereo_left_link"),
                 ("base_link", "stereo_right_link")}.issubset(self.tf_edges):
             self.errors.append("robot_state_publisher TF tree lacks base-to-IMU/stereo sensor transforms")
+        tf_frames = {frame for edge in self.tf_edges for frame in edge}
+        for key in ("imu_raw", "left_raw", "right_raw", "scan"):
+            if self.frames[key] and not self.frames[key].issubset(tf_frames):
+                self.errors.append(
+                    f"{key}: sensor frame(s) {sorted(self.frames[key])} are absent from observed TF tree"
+                )
+        for raw, degraded in (("imu_raw", "imu_degraded"), ("left_raw", "left_degraded"),
+                              ("right_raw", "right_degraded")):
+            if self.frames[raw] and self.frames[degraded] and self.frames[raw] != self.frames[degraded]:
+                self.errors.append(f"{degraded}: relay changed frame_id from source {raw}")
         if ("odom", "base_link") not in self.tf_edges:
             self.errors.append("estimator did not broadcast odom-to-base_link TF")
         if "shield_vio/estimator" not in self.diagnostic_names:

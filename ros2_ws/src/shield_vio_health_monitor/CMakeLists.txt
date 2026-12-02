@@ -14,5 +14,5 @@ ament_target_dependencies(health_liveness_node
   rclcpp rclcpp_lifecycle diagnostic_msgs shield_vio_interfaces)
 install(TARGETS health_liveness_node DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/feature_vector_node.py DESTINATION lib/${PROJECT_NAME})
-install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
 ament_package()
