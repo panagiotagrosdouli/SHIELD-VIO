@@ -7,17 +7,16 @@ on:
 jobs:
   build-test:
     runs-on: ubuntu-24.04
+    container:
+      image: rostooling/setup-ros-docker:ubuntu-noble-ros-jazzy-desktop-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: ros-tooling/setup-ros@v0.7
-        with:
-          required-ros-distributions: jazzy
       - name: Install ROS package dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y python3-opencv python3-colcon-common-extensions ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-ros-gz ros-jazzy-rviz2
-          if [ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]; then sudo rosdep init; fi
+          apt-get update
+          apt-get install -y python3-opencv python3-colcon-common-extensions ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-ros-gz ros-jazzy-rviz2
+          if [ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]; then rosdep init; fi
           rosdep update
           rosdep install --from-paths ros2_ws/src --ignore-src --rosdistro jazzy -r -y
       - name: Install SHIELD-VIO Python package
