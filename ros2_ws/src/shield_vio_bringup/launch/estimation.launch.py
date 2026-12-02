@@ -21,6 +21,7 @@ def generate_launch_description():
         package="shield_vio_estimator",
         executable="stereo_eskf",
         name="shield_vio_estimator",
+        namespace="/",
         output="screen",
         parameters=[estimator_config, {"use_sim_time": True}],
     )
@@ -28,6 +29,7 @@ def generate_launch_description():
         package="shield_vio_health_monitor",
         executable="health_liveness_node",
         name="shield_vio_health_monitor",
+        namespace="/",
         output="screen",
         parameters=[monitor_config, {"use_sim_time": True}],
     )

@@ -95,6 +95,7 @@ def test_headless_estimation_launch_runs_real_sensor_and_health_path() -> None:
     assert "simulation.launch.py" in launch_source
     assert 'executable="stereo_eskf"' in launch_source
     assert 'executable="health_liveness_node"' in launch_source
+    assert launch_source.count('namespace="/"') == 2
     assert "launch/*.launch.py" in setup_source  # includes the new estimation launch
     assert "check_estimator_runtime" in benchmark_setup
     for topic in ("/imu/raw", "/stereo/left/image_raw", "/scan", "/wheel/odom",
