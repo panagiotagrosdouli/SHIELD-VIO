@@ -60,8 +60,14 @@ class FailureDefinition:
     recovery_confirmation_seconds: float
     criteria: tuple[CriterionDefinition, ...]
     imu_motion_gate: ImuMotionGateDefinition | None = None
+    alignment_prefix_seconds: float | None = None
 
     def __post_init__(self) -> None:
+        if self.schema_version == "SHIELD_VIO_FAILURE_V3":
+            if self.alignment_prefix_seconds is None or not np.isfinite(self.alignment_prefix_seconds) or self.alignment_prefix_seconds <= 0:
+                raise ValueError("V3 requires a finite positive alignment prefix")
+        elif self.alignment_prefix_seconds is not None:
+            raise ValueError("fixed-prefix alignment requires V3")
         if self.kind not in {"primary", "sensitivity"}:
             raise ValueError("failure definition kind must be primary or sensitivity")
         if not self.schema_version or not self.criteria:
@@ -160,6 +166,7 @@ def load_failure_definition(path: str | Path) -> FailureDefinition:
         recovery_confirmation_seconds=float(payload["recovery_confirmation_seconds"]),
         criteria=tuple(criteria),
         imu_motion_gate=motion_gate,
+        alignment_prefix_seconds=(None if payload.get('alignment_prefix_seconds') is None else float(payload['alignment_prefix_seconds'])),
     )
 
 
