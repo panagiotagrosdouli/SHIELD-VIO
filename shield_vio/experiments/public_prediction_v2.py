@@ -441,7 +441,7 @@ def build_public_v2_prediction_artifacts(
         },
         "claim_boundary": (
             "Non-confirmatory canonical public-data development artifact. Ground truth is "
-            "used only by offline V2 label construction and never enters deployable features."
+            "used only for offline versioned failure-label construction and never enters deployable features."
         ),
     }
     (destination / "canonical_manifest.json").write_text(
