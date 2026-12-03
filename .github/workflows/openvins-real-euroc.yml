@@ -142,6 +142,9 @@ jobs:
                 rm -rf "$ws/src/open_vins"
                 git clone https://github.com/rpng/open_vins.git "$ws/src/open_vins"
               fi
+              # The cached checkout is mounted from the host and may have a
+              # different owner than container root; trust this exact repo path.
+              git config --global --add safe.directory "$ws/src/open_vins"
               git -C "$ws/src/open_vins" fetch origin "$OPENVINS_REVISION" --depth 1
               git -C "$ws/src/open_vins" checkout --detach "$OPENVINS_REVISION"
               test "$(git -C "$ws/src/open_vins" rev-parse HEAD)" = "$OPENVINS_REVISION"
