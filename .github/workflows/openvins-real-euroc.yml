@@ -146,8 +146,12 @@ jobs:
               # different owner than container root; trust this exact repo path.
               git config --global --add safe.directory "$ws/src/open_vins"
               git -C "$ws/src/open_vins" fetch origin "$OPENVINS_REVISION" --depth 1
-              git -C "$ws/src/open_vins" checkout --detach "$OPENVINS_REVISION"
+              # A restored build cache may already contain the headless patch.
+              # Reset tracked files in this disposable dependency checkout only.
+              git -C "$ws/src/open_vins" checkout --detach --force "$OPENVINS_REVISION"
               test "$(git -C "$ws/src/open_vins" rev-parse HEAD)" = "$OPENVINS_REVISION"
+              git -C "$ws/src/open_vins" diff --quiet HEAD --
+              git -C "$ws/src/open_vins" apply --check /workspace/patches/openvins/headless-disable-image-transport.patch
               git -C "$ws/src/open_vins" apply /workspace/patches/openvins/headless-disable-image-transport.patch
               git -C "$ws/src/open_vins" diff --check
               rosdep update
