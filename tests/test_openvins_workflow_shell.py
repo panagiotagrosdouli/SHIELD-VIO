@@ -86,3 +86,39 @@ def test_offline_replay_applies_headless_visualization_patch() -> None:
 def test_openvins_receipt_records_headless_patch_hash() -> None:
     receipt = _command("Create OpenVINS execution receipt")
     assert '"visualization_patch_sha256": sha("patches/openvins/headless-disable-image-transport.patch")' in receipt
+
+
+def test_cached_checkout_is_reset_before_patch_application(tmp_path) -> None:
+    """Exercise the actual Git reset/check/apply sequence twice on a dirty cache."""
+    import subprocess
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(
+            ["git", "-C", str(tmp_path), *args], text=True, stderr=subprocess.STDOUT
+        ).strip()
+
+    git("init")
+    git("config", "user.email", "test@example.invalid")
+    git("config", "user.name", "Regression test")
+    tracked = tmp_path / "source.txt"
+    tracked.write_text("original\n", encoding="utf-8")
+    git("add", "source.txt")
+    git("commit", "-m", "Pinned dependency")
+    revision = git("rev-parse", "HEAD")
+    tracked.write_text("patched\n", encoding="utf-8")
+    patch = tmp_path / "test.patch"
+    patch.write_text(git("diff") + "\n", encoding="utf-8")
+
+    build = _command("Build pinned OpenVINS serial estimator")
+    reset = 'checkout --detach --force "$OPENVINS_REVISION"'
+    clean = 'diff --quiet HEAD --'
+    preflight = 'apply --check /workspace/patches/openvins/headless-disable-image-transport.patch'
+    apply = 'apply /workspace/patches/openvins/headless-disable-image-transport.patch'
+    assert build.index(reset) < build.index(clean) < build.index(preflight) < build.index(apply)
+    for _ in range(2):
+        git("checkout", "--detach", "--force", revision)
+        git("diff", "--quiet", "HEAD", "--")
+        git("apply", "--check", str(patch))
+        git("apply", str(patch))
+        assert tracked.read_text(encoding="utf-8") == "patched\n"
+        assert git("rev-parse", "HEAD") == revision
