@@ -212,6 +212,16 @@ def _extract_selected_asl_members(
     return extracted, camera_frames
 
 
+def _partition_camera_subset(root: Path, paths: list[Path]) -> tuple[list[Path], list[Path]]:
+    """Partition extracted members using the same normalized paths as the hash."""
+    root = root.resolve()
+    legacy, right = [], []
+    for path in paths:
+        relative = path.resolve().relative_to(root).as_posix()
+        (right if relative.startswith("mav0/cam1/") else legacy).append(path)
+    return legacy, right
+
+
 def _remote_identity(info: dict[str, Any]) -> dict[str, Any]:
     etag = info.get("ETag", info.get("etag"))
     size = info.get("size", info.get("ContentLength"))
@@ -332,10 +342,9 @@ def _selective_huggingface_asl(
                     f"{camera_frames}"
                 )
 
-    left_imu = [p for p in extracted_source_files if not p.relative_to(output_root).as_posix().startswith('mav0/cam1/')]
+    left_imu, right_files = _partition_camera_subset(output_root, extracted_source_files)
     subset_sha256 = _files_sha256(output_root, left_imu)
-    left_imu_set = set(left_imu)
-    stereo_files = [p for p in extracted_source_files if p not in left_imu_set] if stereo else []
+    stereo_files = right_files if stereo else []
     stereo_sha256 = _files_sha256(output_root, stereo_files) if stereo_files else None
     if stereo and sum(p.suffix.lower() == '.png' for p in stereo_files) < 100:
         raise ValueError('missing or incomplete cam1 stream')
