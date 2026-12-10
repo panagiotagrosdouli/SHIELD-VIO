@@ -50,8 +50,8 @@ Snapshot: **2026-12-10**. These are exploratory development results, not confirm
 | Source receipt audit | 6/6 matched, zero blockers | [Receipt audit](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48648761194) |
 | New stereo source verification | 6/6 development fallback sources verified (cam0/IMU and cam1 hashes) | [MH_02](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48644992321) · [Remaining five](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48650264579) |
 | Diversity timing feasibility | 42/42 proposed conditions pass on clean references | [Timing audit](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48639761539) |
-| New bias-drift pilot | First attempt failed during build; retry in progress at snapshot | [Pilot run](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48641252275) |
-| Expanded matrix | Manual gated workflow candidate; CI passed, not dispatched | [PR #158](https://github.com/panagiotagrosdouli/SHIELD-VIO/pull/158) |
+| New bias-drift pilot | Second attempt passed; one degraded event, zero clean events, all five pre-intervention checks passed | [Pilot run](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48641252275) |
+| Expanded matrix | Gated workflow merged; launch requested, subject to independent artifact verification | [PR #158](https://github.com/panagiotagrosdouli/SHIELD-VIO/pull/158) |
 
 **Observed V3 failure targets at the 2 s prediction horizon:**
 
@@ -89,7 +89,7 @@ flowchart LR
     F -->|Separate authorization required| G[Predictor development]
 ```
 
-The parameterized replay implementation is merged ([PR #154](https://github.com/panagiotagrosdouli/SHIELD-VIO/pull/154)); the bounded pilot is not yet validated. The expansion candidate permits at most two concurrent jobs and up to 84 clean/degraded estimator executions. Repeated clean controls are not independent replicates. The first pilot is not counted twice. Real failure-prediction training, probability calibration, held-out evaluation and H1–H5 conclusions remain unauthorized or unestablished.
+The parameterized replay implementation is merged ([PR #154](https://github.com/panagiotagrosdouli/SHIELD-VIO/pull/154)); the bounded pilot passed on its second attempt (one degraded event 4.32 s after injection, zero clean events, zero pre-intervention feature/label disagreements at all five horizons). The [gated expansion workflow](.github/workflows/openvins-diversity-matrix.yml) permits at most two concurrent jobs and up to 84 clean/degraded estimator executions. Repeated clean controls are not independent replicates. The first pilot is not counted twice. Real failure-prediction training, probability calibration, held-out evaluation and H1–H5 conclusions remain unauthorized or unestablished.
 
 ## Architecture
 

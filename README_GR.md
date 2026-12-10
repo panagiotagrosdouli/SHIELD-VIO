@@ -98,8 +98,8 @@ python scripts/run_scenario_suite.py --num-seeds 20 --output results/scenario_su
 | Έλεγχος ιστορικών receipts | 6/6, μηδέν blockers | [Provenance audit](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48648761194) |
 | Νέα επαλήθευση stereo πηγών | 6/6 με καταχωρισμένα SHA-256 για cam0/IMU και cam1 | [MH_02](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48644992321) · [Υπόλοιπες πέντε](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48650264579) |
 | Χρονική εφικτότητα νέου σχεδιασμού | 42/42 συνθήκες σε clean references | [Timing audit](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48639761539) |
-| Bias-drift pilot | Πρώτη απόπειρα απέτυχε στο build, επανεκτέλεση σε εξέλιξη | [Pilot](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48641252275) |
-| Διευρυμένη μήτρα | Υποψήφιο workflow με επιτυχές CI, όχι εκτελεσμένο | [PR #158](https://github.com/panagiotagrosdouli/SHIELD-VIO/pull/158) |
+| Bias-drift pilot | Δεύτερη απόπειρα επιτυχής: 1 degraded event, 0 clean events, επιτυχείς έλεγχοι και στους πέντε ορίζοντες | [Pilot](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48641252275) |
+| Διευρυμένη μήτρα | Workflow στο main, ζητήθηκε ενεργοποίηση υπό υποχρεωτικό έλεγχο του artifact | [PR #158](https://github.com/panagiotagrosdouli/SHIELD-VIO/pull/158) |
 
 ### Περιγραφικά αποτελέσματα V3 για ορίζοντα πρόβλεψης 2 s
 
