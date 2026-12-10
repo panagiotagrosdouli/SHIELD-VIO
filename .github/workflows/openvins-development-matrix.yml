@@ -59,7 +59,7 @@ jobs:
       - name: Audit matched reconstructed-bag runs separately
         run: |
           set -euo pipefail
-          mapfile -t roots < <(find collected -name canonical_manifest.json -path '*/canonical_v3/*' -printf '%h\n' | sort)
+          mapfile -t roots < <(find collected -name manifest.json -path '*/canonical_v3/manifest.json' -printf '%h\n' | sort)
           python -m scripts.audit_development_targets "${roots[@]}" --output matrix_audit.json
           python - <<'PY'
           import json

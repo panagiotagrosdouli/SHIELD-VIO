@@ -1,4 +1,5 @@
 from pathlib import Path
+import subprocess
 
 import yaml
 
@@ -45,3 +46,27 @@ def test_reusable_stereo_workflow_checks_registered_split():
     assert "held-out sequence forbidden" in metadata["run"]
     labels = next(s for s in steps if s.get("name") == "Import and build separate V3 labels")
     assert "steps.metadata.outputs.split" in labels["run"]
+
+
+def test_matrix_discovers_canonical_artifacts(tmp_path):
+    matrix = yaml.safe_load(
+        (ROOT / ".github/workflows/openvins-development-matrix.yml").read_text()
+    )
+    step = next(s for s in matrix["jobs"]["audit"]["steps"]
+                if s.get("name") == "Audit matched reconstructed-bag runs separately")
+    discovery = next(line for line in step["run"].splitlines()
+                     if line.startswith("mapfile -t roots "))
+    expected = []
+    for condition in ("clean", "noise"):
+        root = tmp_path / "collected" / "openvins-stereo-MH_02_easy" / condition
+        for directory in ("canonical_v3", "imported"):
+            path = root / directory / "manifest.json"
+            path.parent.mkdir(parents=True)
+            path.write_text("{}")
+            if directory == "canonical_v3":
+                expected.append(str(path.parent.relative_to(tmp_path)))
+    result = subprocess.run(
+        ["bash", "-ec", discovery + '\n' + 'printf "%s\\n" "${roots[@]}"'],
+        cwd=tmp_path, check=True, capture_output=True, text=True,
+    )
+    assert result.stdout.splitlines() == sorted(expected)
