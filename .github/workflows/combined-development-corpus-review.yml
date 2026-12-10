@@ -1,0 +1,79 @@
+name: Combined development corpus review
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/combined-development-corpus-review.yml'
+      - 'scripts/review_combined_development_corpus.py'
+      - 'tests/test_review_combined_development_corpus.py'
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['OpenVINS gated development diversity matrix']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.id == 48656955094 && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - name: Verify pinned baseline and gate evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16460206391" > baseline_artifact.json
+          jq -e '.expired == false and .workflow_run.id == 48655973818 and .digest == "sha256:be514ae4f21a970b9df88eca393923070f4a88beac5b9ab6fef6963ea119360a"' baseline_artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16461830339" > gate_artifact.json
+          jq -e '.expired == false and .workflow_run.id == 48656955094 and .digest == "sha256:084590b168dd9d9cd26f53608ed325725832b114cd5f24995922f1a11cb180c2"' gate_artifact.json
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48655973818
+          name: recovered-stereo-matrix-audit
+          path: baseline
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48656955094
+          name: diversity-matrix-gate
+          path: gate
+      - name: Real pilot versus retained clean reference (read-only)
+        run: python -m scripts.review_combined_development_corpus --baseline baseline/matrix_preflight.json --pilot gate/pilot_review.json --output pilot_comparison.json
+      - name: Require completed successful matrix for final review
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48656955094" > matrix_run.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.repository.full_name == $repo and .head_branch == "main" and .head_sha == "019f072aa4ad13d9c101cb122e422056cbb37beb" and .path == ".github/workflows/openvins-diversity-matrix.yml" and .status == "completed" and .conclusion == "success"' matrix_run.json
+      - uses: actions/download-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48656955094
+          name: diversity-matrix-review
+          path: matrix
+      - name: Combine unique target identities (read-only)
+        if: github.event_name != 'pull_request'
+        run: python -m scripts.review_combined_development_corpus --baseline baseline/matrix_preflight.json --matrix matrix/diversity_matrix_review.json --output combined_review.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined-development-corpus-review
+          path: |
+            baseline_artifact.json
+            gate_artifact.json
+            pilot_comparison.json
+            matrix_run.json
+            combined_review.json
+          if-no-files-found: warn
+          retention-days: 30
