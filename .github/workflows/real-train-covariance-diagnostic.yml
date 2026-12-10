@@ -1,0 +1,54 @@
+name: Real train covariance baseline diagnostic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/real-train-covariance-diagnostic.yml'
+      - 'scripts/audit_real_train_covariance.py'
+      - 'tests/test_audit_real_train_covariance.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - name: Fetch and verify exact real train artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p collected
+          fetch_artifact() {
+            local id="$1" name="$2" digest="$3" run="$4"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --arg name "$name" --arg digest "sha256:$digest" --argjson run "$run" '.expired == false and .name == $name and .digest == $digest and .workflow_run.id == $run'
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip"
+            echo "$digest  $id.zip" | sha256sum -c -
+            mkdir "collected/$name"
+            unzip -q "$id.zip" -d "collected/$name"
+            rm "$id.zip"
+          }
+          fetch_artifact 16384910085 openvins-stereo-MH_02_easy 2e6ca9bf3eeda860e405607be6190aeb15c25ce0b0f84a3389a8a21c375a149c 48503753343
+          fetch_artifact 16383906316 openvins-stereo-V1_01_easy 201b78f89496c295fbf9593505eab6c08ca9a29b387ff813f8b9079f031ceaf7 48503753343
+          fetch_artifact 16462313630 openvins-stereo-MH_02_easy-noise_low_early 735b98e37629088413cccbcb862b6e2e6f11a74358d8ad3e39bf3f4c8ea9017a 48656955094
+          fetch_artifact 16462108612 openvins-stereo-MH_02_easy-noise_medium_late 90b4d9c852a06b2912374d2d54c3b93e6ed3899fd3935acfe76a019bc6bfb8fb 48656955094
+          fetch_artifact 16464265515 openvins-stereo-MH_02_easy-noise_high_early ce7922ca078ffdb1a36504dfb90c9b1bde9e82d195fd2f9d02d5fc0a6b7201f9 48656955094
+          fetch_artifact 16462891404 openvins-stereo-MH_02_easy-noise_high_early_repeat 26063b736b966d9fa415cf8d6d361f877856df34ed61c239785bb054689bc714 48656955094
+      - name: Compute fixed covariance discrimination on real training snapshot
+        run: |
+          python -m scripts.audit_real_train_covariance --root collected --output covariance_diagnostic.json
+          jq -e '.distinct_runs == 8 and .source_sequences == ["MH_02_easy","V1_01_easy"] and .training_authorized == false and .model_fitted == false and .threshold_selected == false and .horizons["2.0"].pooled.positive == 240 and .horizons["2.0"].pooled.negative == 8300' covariance_diagnostic.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-train-covariance-diagnostic
+          path: covariance_diagnostic.json
+          if-no-files-found: warn
+          retention-days: 30
