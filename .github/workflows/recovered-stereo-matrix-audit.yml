@@ -1,0 +1,73 @@
+name: Recovered stereo matrix audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate exact source runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48503753343" > original_run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48508011321" > recovery_run.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .repository.full_name == $repo and .head_repository.full_name == $repo
+            and .head_sha == "f73ec50af4a42a243d30618b744094ee5591587d"
+            and .path == ".github/workflows/openvins-development-matrix.yml"
+            and .head_branch == "main" and .event == "workflow_dispatch"
+            and .status == "completed" and .conclusion == "failure"' original_run.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .repository.full_name == $repo and .head_repository.full_name == $repo
+            and .head_sha == "3ddd908c03800646d61190db5aab654b666de307"
+            and .path == ".github/workflows/v102-stereo-recovery.yml"
+            and .status == "completed" and .conclusion == "success"' recovery_run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48503753343/jobs?per_page=100" > original_jobs.json
+          jq -e '
+            [.jobs[] | select(.name | startswith("replay ("))] as $r
+            | ($r|length) == 6 and
+            ([$r[] | select(.conclusion == "failure") | .name] == ["replay (V1_02_medium) / replay"])
+            and ([$r[] | select(.conclusion == "success")]|length) == 5' original_jobs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48503753343/artifacts?per_page=100" > original_artifacts.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48508011321/artifacts?per_page=100" > recovery_artifacts.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48503753343
+          pattern: openvins-stereo-*
+          path: original
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48508011321
+          name: openvins-stereo-V1_02_medium
+          path: recovered
+      - name: Assemble explicit recovered development corpus
+        run: |
+          python -m scripts.assemble_recovered_stereo_matrix --original original --recovered recovered --output collected --receipt assembly.json
+          python -m scripts.check_stereo_matrix_preflight --root collected --output matrix_preflight.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovered-stereo-matrix-audit
+          path: |
+            original_run.json
+            recovery_run.json
+            original_jobs.json
+            original_artifacts.json
+            recovery_artifacts.json
+            assembly.json
+            matrix_preflight.json
+          if-no-files-found: warn
+          retention-days: 30
