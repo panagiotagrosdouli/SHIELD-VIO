@@ -1,0 +1,89 @@
+name: OpenVINS six-sequence development matrix
+on:
+  workflow_dispatch:
+    inputs:
+      validated_pilot_run_id:
+        description: Successful MH_02 stereo pilot GitHub run ID
+        required: true
+        type: string
+        default: '48498644402'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pilot-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require completed successful MH_02 stereo replay
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.validated_pilot_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > pilot.json
+          jq -e '.conclusion == "success" and (.path | startswith(".github/workflows/openvins-stereo-development.yml"))' pilot.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" > artifacts.json
+          jq -e 'any(.artifacts[]; (.name == "openvins-stereo-mh02" or .name == "openvins-stereo-MH_02_easy") and (.expired == false))' artifacts.json
+          echo "Validated successful execution only; no accuracy or predictor claim."
+  replay:
+    needs: pilot-gate
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        sequence:
+          - MH_02_easy
+          - V1_01_easy
+          - MH_03_medium
+          - V1_02_medium
+          - V2_01_easy
+          - V2_02_medium
+    uses: ./.github/workflows/openvins-stereo-development.yml
+    with:
+      sequence: ${{ matrix.sequence }}
+  audit:
+    needs: [pilot-gate, replay]
+    if: always() && needs.pilot-gate.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: openvins-stereo-*
+          path: collected
+      - name: Audit matched reconstructed-bag runs separately
+        run: |
+          set -euo pipefail
+          mapfile -t roots < <(find collected -name canonical_manifest.json -path '*/canonical_v3/*' -printf '%h\n' | sort)
+          python -m scripts.audit_development_targets "${roots[@]}" --output matrix_audit.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import yaml
+          registry = yaml.safe_load(Path("configs/paper/euroc_development_sources.yaml").read_text())
+          report = json.loads(Path("matrix_audit.json").read_text())
+          expected = {(seq, role["split"], condition, seed) for seq, role in registry["sequences"].items()
+                      for condition, seed in (("clean", 0), ("imu_noise_severity_0.6_start_60.0_duration_20.0", 42))}
+          actual = {(r["key"][1], r["split"], r["key"][3], r["key"][4]) for r in report["runs"]
+                    if r["key"][0] == "euroc" and r["key"][2] == "openvins"}
+          complete = actual == expected and len(report["runs"]) == len(expected)
+          result = {"complete_matrix": complete, "expected_runs": len(expected), "available_runs": len(report["runs"]),
+                    "missing": sorted(expected - actual), "unexpected": sorted(actual - expected),
+                    "training_authorized": False, "confirmatory": False,
+                    "note": "Reconstructed sensor-clock bags only; MH_01 original ROS1 smoke is excluded. No predictor fit or held-out access."}
+          Path("matrix_status.json").write_text(json.dumps(result, indent=2) + "\n")
+          print(json.dumps(result, indent=2))
+          if not complete:
+              raise SystemExit("Incomplete matrix")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: openvins-stereo-matrix-audit
+          path: matrix_*.json
+          if-no-files-found: warn
+          retention-days: 30
