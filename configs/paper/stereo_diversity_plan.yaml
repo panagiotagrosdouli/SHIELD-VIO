@@ -1,0 +1,29 @@
+schema_version: SHIELD_VIO_STEREO_DIVERSITY_PLAN_V1
+dataset: euroc
+estimator: openvins
+confirmatory: false
+training_authorized: false
+status: proposed_development_design
+source_registry: configs/paper/euroc_development_sources.yaml
+split_config: configs/paper/public_dataset_splits.yaml
+failure_config: configs/paper/failure_primary_v3.yaml
+clock: seconds_since_first_imu_sample
+minimum_post_episode_seconds: 5.0
+# Existing clean and noise_0.6/60/20/42 artifacts remain separate and unchanged.
+# Each new condition is crossed with every registered stereo development sequence.
+episodes:
+  - {id: noise_low_early, kind: imu_noise, severity: 0.2, start_s: 30.0, duration_s: 10.0, seed: 101}
+  - {id: noise_medium_late, kind: imu_noise, severity: 0.4, start_s: 50.0, duration_s: 15.0, seed: 202}
+  - {id: noise_high_early, kind: imu_noise, severity: 0.6, start_s: 30.0, duration_s: 10.0, seed: 303}
+  - {id: noise_high_early_repeat, kind: imu_noise, severity: 0.6, start_s: 30.0, duration_s: 10.0, seed: 404}
+  - {id: bias_drift_medium, kind: bias_drift, severity: 0.4, start_s: 40.0, duration_s: 15.0, seed: 0}
+  - {id: scale_factor_medium, kind: scale_factor, severity: 0.4, start_s: 50.0, duration_s: 15.0, seed: 0}
+  - {id: axis_failure_medium, kind: axis_failure, severity: 0.4, start_s: 40.0, duration_s: 15.0, seed: 0}
+sequences:
+  train: [MH_02_easy, V1_01_easy]
+  calibration: [MH_03_medium, V1_02_medium]
+  validation: [V2_01_easy, V2_02_medium]
+claim_boundary: >-
+  Exploratory development design only; not a full factorial, not independent
+  sequences or confirmatory evidence. Numeric choices are engineering proposals
+  after pilot review, not tuned or validated operating points.
