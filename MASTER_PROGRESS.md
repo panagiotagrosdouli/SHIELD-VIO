@@ -321,3 +321,18 @@ During review of PR #144, the aggregate matrix step was found to search for `can
 PR #142 merged as `81cd3c97ad485317e13511e5b612a1c0fa337e6e` and PR #145 as `fd2bc5f035653cdacc1b18d7418fecf22bdce895`; their main CI runs [48501740370](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48501740370) and [48501791742](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48501791742) passed. PR #144 was retargeted to main and synchronized at `a4691d31844c5e8bf066835380202d22e57c68c2` with only the three intended matrix files changed. Both candidate CI runs [48501918690](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48501918690) and [48501909595](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48501909595) passed. PR #144 was squash-merged as `cced88d05d01132a8c4e507dc86529984265320a`.
 
 The [six-sequence development matrix](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/workflows/openvins-development-matrix.yml) is now on main. Manual dispatch is required with `validated_pilot_run_id=48498644402`; the original successful MH_02 pilot and retained artifact satisfy the declared prerequisite. The complete matrix has not yet been dispatched at this check. New stereo replay on the synchronized candidate was still in progress. Do not treat CI or integration as benchmark validation. No training, held-out access, confirmatory change or H1–H5 claim.
+
+
+### MH_02 stereo pre-intervention consistency (2026-12-10)
+
+PR #146 candidate `21b4c5c4efacad5eb732839728b85d0090a15f9a` passed [CI 48502399026](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48502399026) and the [paired audit 48502399053](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48502399053), and was squash-merged as `b3dde97ba4f3b244719ce7691bfad85ba9540c68`. The real MH_02 reconstructed stereo pair audit artifact [16382480276](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48502399053/artifacts/16382480276) has archive SHA-256 `6e20b220c048f9259e4f4384bfe37e5fbe0b986cd92110a3ae35185b46a0105f`. It reuses the successful pilot 48498644402, not an independent trial.
+
+| Horizon (s) | Matched timestamps with horizon ending before injection | Jointly eligible targets | Label disagreements |
+|---|---:|---:|---:|
+| 0.5 | 408 | 107 | 0 |
+| 1 | 398 | 97 | 0 |
+| 2 | 378 | 77 | 0 |
+| 3 | 358 | 57 | 0 |
+| 5 | 318 | 17 | 0 |
+
+Across horizons the same 418 pre-intervention timestamps matched exactly, zero unmatched timestamps, zero feature rows differing at rtol 1e-8/atol 1e-10, and zero eligibility disagreements. No clean event; one degraded onset 7.22 s after intervention (67.22 s relative to first IMU sample). This is a descriptive consistency check, not proof of no leakage, causal attribution, prediction lead time, or generalization. The five horizons reuse the same data. MH_01 original recorder-clock and MH_02 reconstructed sensor-clock experiments remain separate. The full six-sequence matrix is still not dispatched at this check; no training or held-out access.
