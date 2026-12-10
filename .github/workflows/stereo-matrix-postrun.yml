@@ -1,0 +1,83 @@
+name: Stereo matrix post-run integrity audit
+on:
+  workflow_run:
+    workflows: ["OpenVINS six-sequence development matrix"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      matrix_run_id:
+        description: Completed main-branch development matrix run ID
+        required: true
+        type: string
+        default: '48503753343'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate source run identity and record provenance
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.matrix_run_id || github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > source_run.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg id "$RUN_ID" '
+            (.id|tostring) == $id and .repository.full_name == $repo
+            and .head_repository.full_name == $repo
+            and .path == ".github/workflows/openvins-development-matrix.yml"
+            and .head_branch == "main" and .event == "workflow_dispatch"
+            and .status == "completed"' source_run.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" > source_artifacts.json
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run_id }}
+          pattern: openvins-stereo-*
+          path: collected
+      - name: Audit data only using current trusted code
+        run: |
+          set -euo pipefail
+          if [ -d collected/openvins-stereo-matrix-audit ]; then
+            mv collected/openvins-stereo-matrix-audit upstream_audit
+          fi
+          python -m scripts.check_stereo_matrix_preflight --root collected --output matrix_preflight.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          source = json.loads(Path("source_run.json").read_text())
+          report = json.loads(Path("matrix_preflight.json").read_text())
+          summary = {"source_run_id": source["id"], "source_head_sha": source["head_sha"],
+                     "source_conclusion": source["conclusion"],
+                     "minimum_data_checks_pass": report["minimum_data_checks_pass"],
+                     "ready_for_scientific_review": source["conclusion"] == "success" and report["minimum_data_checks_pass"],
+                     "training_authorized": False, "confirmatory": False, "test_partition_loaded": False}
+          Path("postrun_status.json").write_text(json.dumps(summary, indent=2) + "\n")
+          print(json.dumps(summary, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stereo-matrix-postrun-integrity
+          path: |
+            source_run.json
+            source_artifacts.json
+            matrix_preflight.json
+            postrun_status.json
+          if-no-files-found: warn
+          retention-days: 30
