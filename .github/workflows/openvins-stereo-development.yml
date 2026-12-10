@@ -4,6 +4,11 @@ on:
   pull_request:
     paths:
       - '.github/workflows/openvins-stereo-development.yml'
+      - 'scripts/acquire_euroc_development.py'
+      - 'scripts/build_euroc_stereo_ros1_bag.py'
+      - 'scripts/rewrite_euroc_imu_bag.py'
+      - 'tests/test_euroc_development_acquisition.py'
+      - 'tests/test_build_euroc_stereo_ros1_bag.py'
 permissions:
   contents: read
 jobs:
