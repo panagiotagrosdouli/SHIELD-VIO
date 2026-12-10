@@ -1,0 +1,101 @@
+name: Predictor corpus materialization check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/predictor-corpus-materialization.yml'
+      - 'scripts/materialize_predictor_corpus.py'
+      - 'tests/test_materialize_predictor_corpus.py'
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['OpenVINS gated development diversity matrix']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.id == 48656955094 && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - name: Check pinned initial real artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16462313630" | jq -e '.expired == false and .workflow_run.id == 48656955094 and .digest == "sha256:735b98e37629088413cccbcb862b6e2e6f11a74358d8ad3e39bf3f4c8ea9017a"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16462108612" | jq -e '.expired == false and .workflow_run.id == 48656955094 and .digest == "sha256:90b4d9c852a06b2912374d2d54c3b93e6ed3899fd3935acfe76a019bc6bfb8fb"'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48503753343
+          pattern: openvins-stereo-*
+          path: original
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48508011321
+          name: openvins-stereo-V1_02_medium
+          path: recovered
+      - name: Reassemble and audit baseline
+        run: |
+          python -m scripts.assemble_recovered_stereo_matrix --original original --recovered recovered --output baseline --receipt assembly.json
+          python -m scripts.check_stereo_matrix_preflight --root baseline --output baseline_preflight.json
+          jq -e '.valid_pairs == 6 and .minimum_data_checks_pass == true and .training_authorized == false' baseline_preflight.json
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48656955094
+          name: openvins-stereo-MH_02_easy-noise_low_early
+          path: partial/openvins-stereo-MH_02_easy-noise_low_early
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48656955094
+          name: openvins-stereo-MH_02_easy-noise_medium_late
+          path: partial/openvins-stereo-MH_02_easy-noise_medium_late
+      - name: Real four-run loader layout smoke check
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir partial_baseline
+          cp -a baseline/openvins-stereo-MH_02_easy partial_baseline/
+          python -m scripts.materialize_predictor_corpus --baseline partial_baseline --expanded partial --output canonical --receipt corpus_receipt.json --partial
+          jq -e '.distinct_runs == 4 and .partial_fixture == true and .training_authorized == false' corpus_receipt.json
+      - name: Require completed successful matrix
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48656955094" | jq -e --arg repo "$GITHUB_REPOSITORY" '.repository.full_name == $repo and .head_branch == "main" and .head_sha == "019f072aa4ad13d9c101cb122e422056cbb37beb" and .path == ".github/workflows/openvins-diversity-matrix.yml" and .status == "completed" and .conclusion == "success"'
+      - uses: actions/download-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48656955094
+          pattern: openvins-stereo-*
+          path: expanded
+      - name: Materialize full corpus without fitting
+        if: github.event_name != 'pull_request'
+        run: |
+          python -m scripts.materialize_predictor_corpus --baseline baseline --expanded expanded --output canonical --receipt corpus_receipt.json
+          jq -e '.distinct_runs == 54 and .complete_expected_corpus == true and .training_authorized == false' corpus_receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: predictor-corpus-materialization
+          path: |
+            corpus_receipt.json
+            canonical/
+            assembly.json
+            baseline_preflight.json
+          if-no-files-found: warn
+          retention-days: 30
