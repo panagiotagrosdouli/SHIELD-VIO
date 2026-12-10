@@ -231,6 +231,23 @@ def _remote_identity(info: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _cam1_checksum_status(
+    observed: str | None, expected: str | None, *, stereo: bool
+) -> str | None:
+    if not stereo:
+        return None
+    if observed is None:
+        raise ValueError("missing cam1 subset checksum")
+    if expected is None:
+        return "observed_unfrozen"
+    normalized = str(expected).strip().lower()
+    if observed != normalized:
+        raise ValueError(
+            f"development cam1 subset checksum mismatch: expected {normalized}, got {observed}"
+        )
+    return "predeclared_verified"
+
+
 def _selective_huggingface_asl(
     url: str,
     output_root: Path,
@@ -242,6 +259,7 @@ def _selective_huggingface_asl(
     openvins_revision: str,
     expected_subset_sha256: str | None,
     stereo: bool = False,
+    expected_cam1_subset_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Extract the legacy verified subset, optionally including separately hashed cam1."""
 
@@ -348,6 +366,9 @@ def _selective_huggingface_asl(
     stereo_sha256 = _files_sha256(output_root, stereo_files) if stereo_files else None
     if stereo and sum(p.suffix.lower() == '.png' for p in stereo_files) < 100:
         raise ValueError('missing or incomplete cam1 stream')
+    cam1_checksum_status = _cam1_checksum_status(
+        stereo_sha256, expected_cam1_subset_sha256, stereo=stereo
+    )
     checksum_status = "observed_unfrozen"
     if expected_subset_sha256 is not None:
         normalized = str(expected_subset_sha256).strip().lower()
@@ -395,7 +416,8 @@ def _selective_huggingface_asl(
         "source_member_count": member_count,
         "source_subset_sha256": subset_sha256,
         "cam1_subset_sha256": stereo_sha256,
-        "cam1_checksum_status": "observed_unfrozen" if stereo else None,
+        "cam1_checksum_status": cam1_checksum_status,
+        "expected_cam1_subset_sha256": expected_cam1_subset_sha256 if stereo else None,
         "container_member": container_member,
         "nested_archive_sha256": nested_archive_sha256,
         "nested_archive_bytes": nested_archive_bytes,
@@ -426,7 +448,7 @@ def _selective_huggingface_asl(
         "conversion": conversion,
         "claim_boundary": (
             "Development-only selective extraction from a public aggregate mirror. "
-            "The original cam0/imu0 checksum is preserved; optional cam1 has a separate observed hash. "
+            "The original cam0/imu0 checksum is preserved; optional cam1 is checked against its own registered hash when available. "
             "ground truth/calibration are pinned OpenVINS inputs. This is not "
             "confirmatory dataset identity."
         ),
@@ -542,6 +564,7 @@ def acquire(
             openvins_revision=revision,
             expected_subset_sha256=fallback.get("expected_subset_sha256"),
             stereo=stereo,
+            expected_cam1_subset_sha256=fallback.get("expected_cam1_subset_sha256"),
         )
         fallback_source = conversion["source"]
         checksum_status = str(fallback_source["checksum_status"])
