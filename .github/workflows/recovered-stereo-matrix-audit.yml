@@ -10,6 +10,9 @@ on:
     paths:
       - '.github/workflows/recovered-stereo-matrix-audit.yml'
       - 'scripts/assemble_recovered_stereo_matrix.py'
+      - 'scripts/audit_stereo_source_receipts.py'
+      - 'tests/test_audit_stereo_source_receipts.py'
+      - 'configs/paper/euroc_development_sources.yaml'
       - 'scripts/audit_stereo_diversity_timing.py'
       - 'scripts/plan_stereo_diversity.py'
       - 'configs/paper/stereo_diversity_plan.yaml'
@@ -69,6 +72,8 @@ jobs:
         run: |
           python -m scripts.assemble_recovered_stereo_matrix --original original --recovered recovered --output collected --receipt assembly.json
           python -m scripts.check_stereo_matrix_preflight --root collected --output matrix_preflight.json
+      - name: Verify recovered historical stereo source receipts against frozen registry
+        run: python -m scripts.audit_stereo_source_receipts --root collected --output stereo_source_receipts.json
       - name: Audit proposed timing against clean development references
         run: python -m scripts.audit_stereo_diversity_timing --root collected --output diversity_timing.json
       - name: Require feasible candidate timing on pull requests
@@ -99,5 +104,6 @@ jobs:
             assembly.json
             matrix_preflight.json
             diversity_timing.json
+            stereo_source_receipts.json
           if-no-files-found: warn
           retention-days: 30
