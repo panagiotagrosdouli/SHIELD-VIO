@@ -38,3 +38,35 @@ jobs:
           path: preinjection_audit.json
           if-no-files-found: error
           retention-days: 30
+  stereo-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - name: Fetch recorded MH_02 stereo clean/degraded V3 pair
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48498644402
+          name: openvins-stereo-mh02
+          path: stereo-source
+      - name: Audit matched timestamps for all registered horizons
+        run: |
+          set -euo pipefail
+          for horizon in 0.5 1 2 3 5; do
+            python -m scripts.audit_preinjection_pair \
+              --clean stereo-source/clean/canonical_v3 \
+              --degraded stereo-source/noise/canonical_v3 \
+              --receipt stereo-source/degradation_receipt.json \
+              --horizon-seconds "$horizon" \
+              --output "stereo-audits/horizon-${horizon}.json"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openvins-mh02-preinjection-audits
+          path: stereo-audits
+          if-no-files-found: error
+          retention-days: 30
