@@ -1,0 +1,125 @@
+name: EuRoC V3 development matrix
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/euroc-v3-development-matrix.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        sequence:
+          - MH_02_easy
+          - V1_01_easy
+          - MH_03_medium
+          - V1_02_medium
+          - V2_01_easy
+          - V2_02_medium
+    env:
+      SEQUENCE: ${{ matrix.sequence }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev,dataset]'
+      - name: Acquire development-only registered source
+        run: |
+          python -m scripts.acquire_euroc_development \
+            --sequence "$SEQUENCE" --output "data/euroc/$SEQUENCE" \
+            --work-dir "data/euroc_sources/$SEQUENCE" \
+            --registry configs/paper/euroc_development_sources.yaml \
+            --split-config configs/paper/public_dataset_splits.yaml
+          mkdir -p "results/$SEQUENCE"
+          cp "data/euroc/$SEQUENCE/"*manifest.json "results/$SEQUENCE/"
+          cp "data/euroc/$SEQUENCE/development_acquisition_receipt.json" "results/$SEQUENCE/"
+      - name: Matched clean and noise replays (internal rotation-only ESKF)
+        run: |
+          set -euo pipefail
+          split=$(python -c 'import os,yaml; print(yaml.safe_load(open("configs/paper/euroc_development_sources.yaml"))["sequences"][os.environ["SEQUENCE"]]["split"])')
+          python -m scripts.materialize_euroc_degradation "data/euroc/$SEQUENCE" \
+            --output "data/noise/$SEQUENCE" --kind imu_noise \
+            --start-s 60 --duration-s 20 --severity 0.6 --seed 42
+          cp "data/noise/$SEQUENCE/degradation_receipt.json" "results/$SEQUENCE/"
+          for kind in clean noise; do
+            if [[ "$kind" == clean ]]; then
+              source="data/euroc/$SEQUENCE"
+              condition=clean
+              seed=0
+            else
+              source="data/noise/$SEQUENCE"
+              condition=imu_noise_severity_0.6_start_60.0_duration_20.0
+              seed=42
+            fi
+            root="results/$SEQUENCE/$condition/seed_$seed"
+            python -m scripts.run_euroc "$source" --output "$root/estimator" --opencv-rotation
+            python -m scripts.build_public_v2_canonical \
+              --run-dir "$root/estimator" --sequence-root "$source" \
+              --output "$root/canonical" --dataset euroc --sequence "$SEQUENCE" \
+              --estimator internal_eskf --split "$split" --seed "$seed" \
+              --degradation-condition "$condition" \
+              --failure-config configs/paper/failure_primary_v3.yaml
+          done
+      - name: Audit matched V3 labels
+        run: |
+          python -m scripts.audit_development_targets \
+            "results/$SEQUENCE/"*/seed_*/canonical \
+            --output "results/$SEQUENCE/v3_target_audit.json"
+      - name: Upload development evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-development-${{ matrix.sequence }}
+          path: results/${{ matrix.sequence }}
+          if-no-files-found: warn
+          retention-days: 30
+  audit:
+    needs: replay
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: v3-development-*
+          path: collected
+      - name: Audit all available complete canonical runs
+        run: |
+          set -euo pipefail
+          mapfile -t roots < <(find collected -name canonical_manifest.json -printf '%h\n' | sort)
+          python -m scripts.audit_development_targets "${roots[@]}" --output v3_matrix_audit.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("v3_matrix_audit.json").read_text())
+          expected = {"MH_02_easy", "V1_01_easy", "MH_03_medium", "V1_02_medium", "V2_01_easy", "V2_02_medium"}
+          actual = {run["key"][1] for run in report["runs"]}
+          complete = actual == expected and len(report["runs"]) == 12
+          result = {"complete_matrix": complete, "expected_runs": 12,
+                    "available_runs": len(report["runs"]), "missing_sequences": sorted(expected - actual),
+                    "training_authorized": False, "confirmatory": False,
+                    "note": "Rotation-only ESKF development audit; MH_01_easy is separate. No predictor fit or held-out access."}
+          Path("v3_matrix_status.json").write_text(json.dumps(result, indent=2) + "\n")
+          print(json.dumps(result, indent=2))
+          if not complete:
+              raise SystemExit("Incomplete development matrix; inspect uploaded partial evidence")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v3-development-matrix-audit
+          path: v3_matrix_*.json
+          if-no-files-found: warn
+          retention-days: 30
