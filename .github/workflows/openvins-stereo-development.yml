@@ -1,6 +1,12 @@
 name: OpenVINS stereo development pilot
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      sequence:
+        description: Registered development sequence
+        type: string
+        required: true
   pull_request:
     paths:
       - '.github/workflows/openvins-stereo-development.yml'
@@ -16,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
-      SEQUENCE: MH_02_easy
+      SEQUENCE: ${{ inputs.sequence || 'MH_02_easy' }}
       OPENVINS_REVISION: 69488123ed9362dd44b6f28e7f4680abbff1442b
       OPENVINS_IMAGE: osrf/ros:noetic-desktop-full
     steps:
@@ -27,6 +33,17 @@ jobs:
       - run: python -m pip install -e '.[dev,dataset]'
       - name: Test stereo acquisition and ROS1 writer
         run: pytest -q tests/test_euroc_development_acquisition.py tests/test_build_euroc_stereo_ros1_bag.py
+      - name: Resolve registered development split
+        id: metadata
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from shield_vio.datasets.splits import load_paper_split
+          split = load_paper_split('configs/paper/public_dataset_splits.yaml').split_for('euroc', os.environ['SEQUENCE'])
+          if split not in ('train', 'calibration', 'validation'):
+              raise ValueError('held-out sequence forbidden')
+          print(f'split={split}')
+          PY
       - name: Acquire stereo registered development source
         run: |
           python -m scripts.acquire_euroc_development --sequence "$SEQUENCE" --stereo \
@@ -152,7 +169,7 @@ jobs:
               --deviation "$root/raw/state_deviation.txt" --sequence-root "$source" --output "$root/imported"
             python -m scripts.build_public_v2_canonical --run-dir "$root/imported" --sequence-root "$source" \
               --output "$root/canonical_v3" --dataset euroc --sequence "$SEQUENCE" --estimator openvins \
-              --split train --failure-config configs/paper/failure_primary_v3.yaml \
+              --split "${{ steps.metadata.outputs.split }}" --failure-config configs/paper/failure_primary_v3.yaml \
               --degradation-condition "$condition" --seed "$seed"
           done
           python -m scripts.audit_development_targets results/stereo/clean/canonical_v3 results/stereo/noise/canonical_v3 \
@@ -161,7 +178,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: openvins-stereo-mh02
+          name: openvins-stereo-${{ env.SEQUENCE }}
           path: results/stereo
           if-no-files-found: warn
           retention-days: 30
