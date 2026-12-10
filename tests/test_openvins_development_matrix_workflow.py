@@ -70,3 +70,11 @@ def test_matrix_discovers_canonical_artifacts(tmp_path):
         cwd=tmp_path, check=True, capture_output=True, text=True,
     )
     assert result.stdout.splitlines() == sorted(expected)
+
+
+def test_matrix_runs_integrity_preflight_before_count_audit():
+    matrix = yaml.safe_load(
+        (ROOT / ".github/workflows/openvins-development-matrix.yml").read_text()
+    )
+    steps = matrix["jobs"]["audit"]["steps"]
+    assert any("scripts.check_stereo_matrix_preflight" in s.get("run", "") for s in steps)
