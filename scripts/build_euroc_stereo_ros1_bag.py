@@ -22,6 +22,32 @@ def sha(path: Path) -> str:
     return digest.hexdigest()
 
 
+# Development-only exception, based on the recorded V1_02 diagnostic.
+V102_SUBSET = "cbf0235c70d4d81bc145a1bf76db8c70c863f9166d64a484319ab85de9cad346"
+V102_UNPAIRED_NS = 1403715609412143104
+
+
+def pair_frames(left, right, acquisition):
+    a = [f.timestamp_ns for f in left]
+    b = [f.timestamp_ns for f in right]
+    if not a or not b or any(x >= y for seq in (a, b) for x, y in zip(seq, seq[1:])):
+        raise ValueError("nonempty strictly increasing stereo streams required")
+    if a == b:
+        return left, right, {"policy": "exact", "omitted_cam0_ns": [], "omitted_cam1_ns": []}
+    source = acquisition.get("source", {})
+    if (acquisition.get("sequence") == "V1_02_medium"
+            and acquisition.get("split") == "calibration"
+            and acquisition.get("confirmatory") is False
+            and source.get("kind") == "huggingface_aggregate_zip_range"
+            and source.get("subset_sha256") == V102_SUBSET
+            and source.get("expected_subset_sha256") == V102_SUBSET
+            and len(a) == 1710 and len(b) == 1711
+            and a == b[:-1] and b[-1] == V102_UNPAIRED_NS):
+        return left, right[:-1], {"policy": "registered_v102_single_terminal_cam1_omission",
+                                  "omitted_cam0_ns": [], "omitted_cam1_ns": [b[-1]]}
+    raise ValueError("EuRoC stereo frame timestamps must match exactly")
+
+
 def build_bag(source: Path, destination: Path) -> dict:
     from rosbags.rosbag1 import Writer
     from rosbags.typesys import Stores, get_typestore
@@ -31,8 +57,9 @@ def build_bag(source: Path, destination: Path) -> dict:
     samples = read_imu_samples(source)
     if not left or not right or not samples:
         raise ValueError("all three sensor streams must be nonempty")
-    if [f.timestamp_ns for f in left] != [f.timestamp_ns for f in right]:
-        raise ValueError("EuRoC stereo frame timestamps must match exactly")
+    source_receipt = source / "development_acquisition_receipt.json"
+    acquisition = json.loads(source_receipt.read_text()) if source_receipt.is_file() else {}
+    left, right, pairing = pair_frames(left, right, acquisition)
     if destination.exists():
         raise FileExistsError(destination)
     store = get_typestore(Stores.ROS1_NOETIC)
@@ -79,6 +106,7 @@ def build_bag(source: Path, destination: Path) -> dict:
     return {"schema_version": "SHIELD_VIO_ASL_ROS1_SENSOR_REPLAY_V1",
             "confirmatory": False, "ground_truth_in_bag": False,
             "bag_sha256": sha(destination), "camera_pairs": len(left), "imu_samples": len(samples),
+            "stereo_pairing": pairing,
             "first_imu_ns": samples[0].timestamp_ns, "last_imu_ns": samples[-1].timestamp_ns,
             "timestamp_policy": "bag time equals sensor header time; original recorder arrival times unavailable",
             "source_receipt_sha256": sha(source / "development_acquisition_receipt.json")

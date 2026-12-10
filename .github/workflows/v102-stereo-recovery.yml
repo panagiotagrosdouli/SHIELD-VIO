@@ -1,0 +1,13 @@
+name: V1_02 registered stereo recovery
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/v102-stereo-recovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    uses: ./.github/workflows/openvins-stereo-development.yml
+    with:
+      sequence: V1_02_medium
