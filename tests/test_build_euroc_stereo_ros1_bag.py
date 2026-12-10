@@ -65,3 +65,24 @@ def test_reconstructed_bag_keeps_pixels_imu_and_timestamps(tmp_path: Path):
         elif topic.startswith("/cam"):
             assert msg.encoding == "mono8"
             assert np.all(msg.data == stamp // 1_000_000_000 + int(topic[4]))
+
+
+def test_v102_only_registered_terminal_frame_can_be_omitted():
+    from types import SimpleNamespace
+    from scripts.build_euroc_stereo_ros1_bag import pair_frames, V102_SUBSET, V102_UNPAIRED_NS
+    a = [SimpleNamespace(timestamp_ns=V102_UNPAIRED_NS - (1710-i)*50_000_000)
+         for i in range(1710)]
+    b = a + [SimpleNamespace(timestamp_ns=V102_UNPAIRED_NS)]
+    receipt = {"sequence": "V1_02_medium", "split": "calibration", "confirmatory": False,
+               "source": {"kind": "huggingface_aggregate_zip_range",
+                          "subset_sha256": V102_SUBSET, "expected_subset_sha256": V102_SUBSET}}
+    l, r, audit = pair_frames(a, b, receipt)
+    assert l == r == a
+    assert audit["omitted_cam1_ns"] == [V102_UNPAIRED_NS]
+    for bad in ({}, dict(receipt, sequence="V2_02_medium"), dict(receipt, confirmatory=True),
+                dict(receipt, source={}), dict(receipt, split="test")):
+        with pytest.raises(ValueError):
+            pair_frames(a, b, bad)
+    with pytest.raises(ValueError):
+        pair_frames(a, b[:100] + b[101:] + [SimpleNamespace(timestamp_ns=V102_UNPAIRED_NS+1)], receipt)
+    assert pair_frames(a, a, {})[2]["policy"] == "exact"
