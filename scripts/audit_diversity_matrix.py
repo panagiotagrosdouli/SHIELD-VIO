@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 
 from scripts.audit_development_targets import audit_runs
+from scripts.audit_event_diversity import review
 from scripts.audit_preinjection_pair import audit
 from scripts.audit_stereo_source_receipts import REGISTRY, audit_one
 from scripts.plan_stereo_diversity import plan
@@ -87,6 +88,7 @@ def aggregate(root: Path) -> dict:
             "blocked": blocked, "unexpected_entries": unexpected,
             "matrix_integrity_pass": len(results) == 42 and not blocked and not unexpected,
             "runs": results, "degraded_targets_only": targets,
+            "event_diversity_review": review(targets) if targets else None,
             "confirmatory": False, "training_authorized": False, "test_partition_loaded": False,
             "claim_boundary": "Development descriptive counts only. Paired clean replays are controls, not additional independent trials. Pilot repeated in matrix but not counted twice. No fitting or held-out evaluation."}
 
@@ -105,7 +107,7 @@ def main():
         report = aggregate(args.root)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: v for k, v in report.items()
-                      if k not in ("runs", "degraded_targets_only", "preinjection", "paired_targets")}, indent=2))
+                      if k not in ("runs", "degraded_targets_only", "event_diversity_review", "preinjection", "paired_targets")}, indent=2))
     if args.mode == "aggregate" and not report["matrix_integrity_pass"]:
         raise SystemExit("diversity matrix integrity blocked")
 
