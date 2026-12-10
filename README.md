@@ -14,7 +14,8 @@
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-blue" />
   <img alt="Version" src="https://img.shields.io/badge/version-0.2.0-2563eb" />
   <img alt="Status" src="https://img.shields.io/badge/status-research%20prototype-orange" />
-  <img alt="Validation" src="https://img.shields.io/badge/validation-synthetic%20%2B%20EuRoC%20smoke-purple" />
+  <img alt="Development evidence: six stereo pairs" src="https://img.shields.io/badge/EuRoC%20development-6%2F6%20pairs-blue" />
+  <img alt="Development source verification: six of six" src="https://img.shields.io/badge/stereo%20sources-6%2F6%20verified-green" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green" />
 </p>
 
@@ -39,7 +40,31 @@ See [paper scope](PAPER_SCOPE.md) and [frozen experimental design](docs/publicat
 
 ## Current evidence
 
-Snapshot: **2026-11-24**, as recorded in [MASTER_PROGRESS.md](MASTER_PROGRESS.md). These are development results, not confirmatory comparisons.
+Snapshot: **2026-12-10**. These are exploratory development results, not confirmatory comparisons. See [MASTER_PROGRESS.md](MASTER_PROGRESS.md) for historical details and [development source identity](docs/publication/development_stereo_cam1_identity.md) for source provenance.
+
+### Stereo OpenVINS development corpus
+
+| Evidence milestone | Verified result | Source |
+|---|---|---|
+| Recovered clean/noise corpus | 6/6 valid sequence pairs; 12 distinct runs | [Recovered matrix audit](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48510951153) |
+| Source receipt audit | 6/6 matched, zero blockers | [Receipt audit](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48648761194) |
+| New stereo source verification | 6/6 development fallback sources verified (cam0/IMU and cam1 hashes) | [MH_02](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48644992321) · [Remaining five](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48650264579) |
+| Diversity timing feasibility | 42/42 proposed conditions pass on clean references | [Timing audit](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48639761539) |
+| New bias-drift pilot | First attempt failed during build; retry in progress at snapshot | [Pilot run](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48641252275) |
+| Expanded matrix | Manual gated workflow candidate; CI passed, not dispatched | [PR #158](https://github.com/panagiotagrosdouli/SHIELD-VIO/pull/158) |
+
+**Observed V3 failure targets at the 2 s prediction horizon:**
+
+| Partition | Registered sequences | Eligible positive windows | Eligible negative windows | Labeled failure events |
+|---|---|---:|---:|---:|
+| Train | MH_02_easy, V1_01_easy | 120 | 5,565 | 3 |
+| Calibration | MH_03_medium, V1_02_medium | 80 | 4,987 | 2 |
+| Validation | V2_01_easy, V2_02_medium | 120 | 5,917 | 3 |
+| **Descriptive total** | **6** | **320** | **16,469** | **8** |
+
+All eight events and all positive windows occur in the noise condition; the clean runs contain no primary events. The 16,789 eligible windows are temporally correlated, not independent samples. The original matrix had a V1_02 stereo pairing failure; a separately audited recovery replaced only that pair in the derived corpus ([original run](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48503753343), [recovery](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48508011321)). Sensor-clock reconstruction does not preserve original recorder arrival times, and fallback checksum verification does not establish ETH archive identity.
+
+### Earlier smoke and diagnostic results
 
 | Experiment | Result | Interpretation |
 |---|---|---|
@@ -49,6 +74,22 @@ Snapshot: **2026-11-24**, as recorded in [MASTER_PROGRESS.md](MASTER_PROGRESS.md
 | Internal stereo ESKF, 5× measurement standard deviation replay | ATE RMSE 4,859.95 m | Diagnostic sensitivity result; not an improvement |
 
 Sources: [OpenVINS replay](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/45382473608), [paired internal estimator replay](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/45487903596). The runs use different estimator configurations and are not a controlled head-to-head performance comparison. No real-data failure-prediction superiority, calibration generalization, or protective-utility claim is established.
+
+## Development expansion plan
+
+The registered [diversity design](configs/paper/stereo_diversity_plan.yaml) crosses six development sequences with seven IMU perturbations: four noise conditions (including a repeated high-noise setting with a distinct seed), bias drift, scale factor and axis failure. Each of the train, calibration and validation partitions has 14 proposed conditions. The common episode onset is 60 or 65 s, with a duration of 10 or 15 s. These schedules were checked against clean references, not optimized on degraded outcomes. They are exploratory, not a full factorial design.
+
+```mermaid
+flowchart LR
+    A[6 verified stereo sources] --> B[7 registered IMU conditions]
+    B --> C[42 timing-feasible conditions]
+    C --> D[Bounded bias-drift pilot]
+    D -->|Successful replay and review required| E[42 paired replay jobs]
+    E --> F[Corpus integrity and event-diversity review]
+    F -->|Separate authorization required| G[Predictor development]
+```
+
+The parameterized replay implementation is merged ([PR #154](https://github.com/panagiotagrosdouli/SHIELD-VIO/pull/154)); the bounded pilot is not yet validated. The expansion candidate permits at most two concurrent jobs and up to 84 clean/degraded estimator executions. Repeated clean controls are not independent replicates. The first pilot is not counted twice. Real failure-prediction training, probability calibration, held-out evaluation and H1–H5 conclusions remain unauthorized or unestablished.
 
 ## Architecture
 
@@ -199,6 +240,14 @@ real sequence with analytic synthetic train/calibration/validation data verifies
 does not confirm H1-H5.
 
 
+### Reproduce the development design (no replay or fitting)
+
+```bash
+python -m scripts.plan_stereo_diversity --output results/diversity_plan.json
+```
+
+The planner enumerates the 42 registered sequence–episode combinations without downloading data, running an estimator or training a model. The real recovered-corpus audit and bounded pilot run through GitHub Actions; their links above identify retained evidence, not an instruction to open held-out data.
+
 ## Repository guide
 
 | Path | Purpose |
@@ -213,13 +262,14 @@ does not confirm H1-H5.
 | `docs/publication/` | Publication-facing design and evidence |
 | `.github/workflows/` | CI and public-data replay workflows |
 
-For external replay, see the [OpenVINS workflow](.github/workflows/openvins-real-euroc.yml). For detailed implementation status and remaining work, see [MASTER_PROGRESS.md](MASTER_PROGRESS.md).
+For external replay, see the [original OpenVINS smoke workflow](.github/workflows/openvins-real-euroc.yml), [stereo development replay](.github/workflows/openvins-stereo-development.yml), [bounded diversity pilot](.github/workflows/openvins-diversity-pilot.yml), and [read-only recovered matrix audit](.github/workflows/recovered-stereo-matrix-audit.yml). For detailed implementation status and remaining work, see [MASTER_PROGRESS.md](MASTER_PROGRESS.md).
 
 ## Limitations and next steps
 
 - Diagnose and resolve internal estimator divergence on designated development data.
-- Establish failure-positive public-data development sequences, then freeze predictors and calibration before held-out evaluation.
-- Complete multi-sequence EuRoC and TUM-VI evaluation, closest-prior-art comparisons, ablations and distribution-shift tests.
+- Validate the new bias-drift pilot, review the gated expansion, and execute the proposed diversity matrix only after the pilot passes.
+- Assess event diversity, condition confounding, censoring and sequence-level statistical adequacy before authorizing real-data predictor fitting; freeze predictors and calibration before held-out evaluation.
+- Complete confirmatory multi-sequence EuRoC and TUM-VI evaluation, closest-prior-art comparisons, ablations and distribution-shift tests.
 - Evaluate protection in estimator-error-coupled closed-loop scenarios at matched mission completion.
 - Validate runtime, ROS 2 integration and physical platforms separately.
 
@@ -236,7 +286,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Contributions should preserve causal fea
   title  = {SHIELD-VIO: Estimator Introspection, Calibrated Failure Prediction, and Protective Navigation for Visual--Inertial Autonomy},
   author = {Grosdouli, Panagiota},
   year   = {2026},
-  note   = {Open-source research prototype; synthetic validation and public-dataset adapters},
+  note   = {Open-source research prototype; synthetic and exploratory EuRoC development evidence},
   url    = {https://github.com/panagiotagrosdouli/SHIELD-VIO}
 }
 ```

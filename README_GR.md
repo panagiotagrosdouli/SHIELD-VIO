@@ -90,6 +90,34 @@ pytest -q
 python scripts/run_scenario_suite.py --num-seeds 20 --output results/scenario_suite
 ```
 
+## Τρέχουσα ερευνητική τεκμηρίωση — 10 Δεκεμβρίου 2026
+
+| Στάδιο | Αποτέλεσμα | Τεκμηρίωση |
+|---|---|---|
+| EuRoC stereo OpenVINS development corpus | 6/6 έγκυρα ζεύγη clean/noise, 12 runs | [Recovered corpus audit](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48510951153) |
+| Έλεγχος ιστορικών receipts | 6/6, μηδέν blockers | [Provenance audit](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48648761194) |
+| Νέα επαλήθευση stereo πηγών | 6/6 με καταχωρισμένα SHA-256 για cam0/IMU και cam1 | [MH_02](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48644992321) · [Υπόλοιπες πέντε](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48650264579) |
+| Χρονική εφικτότητα νέου σχεδιασμού | 42/42 συνθήκες σε clean references | [Timing audit](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48639761539) |
+| Bias-drift pilot | Πρώτη απόπειρα απέτυχε στο build, επανεκτέλεση σε εξέλιξη | [Pilot](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48641252275) |
+| Διευρυμένη μήτρα | Υποψήφιο workflow με επιτυχές CI, όχι εκτελεσμένο | [PR #158](https://github.com/panagiotagrosdouli/SHIELD-VIO/pull/158) |
+
+### Περιγραφικά αποτελέσματα V3 για ορίζοντα πρόβλεψης 2 s
+
+| Partition | Sequences | Θετικά επιλέξιμα παράθυρα | Αρνητικά επιλέξιμα παράθυρα | Συμβάντα αποτυχίας |
+|---|---|---:|---:|---:|
+| Train | MH_02_easy, V1_01_easy | 120 | 5.565 | 3 |
+| Calibration | MH_03_medium, V1_02_medium | 80 | 4.987 | 2 |
+| Validation | V2_01_easy, V2_02_medium | 120 | 5.917 | 3 |
+| **Σύνολο (περιγραφικό)** | **6** | **320** | **16.469** | **8** |
+
+Όλα τα συμβάντα και τα θετικά παράθυρα εμφανίζονται στη συνθήκη IMU noise. Τα 16.789 επιλέξιμα παράθυρα είναι χρονικά συσχετισμένα, όχι ανεξάρτητες παρατηρήσεις. Η επαλήθευση των fallback πηγών δεν αποδεικνύει ταυτότητα με το επίσημο ETH archive. Η ακολουθία V1_02 απαιτούσε χωριστά τεκμηριωμένο recovery λόγω ενός terminal unpaired frame της cam1.
+
+### Επόμενη πειραματική φάση
+
+Ο [καταχωρισμένος σχεδιασμός](configs/paper/stereo_diversity_plan.yaml) συνδυάζει 6 development sequences με 7 IMU perturbations (τέσσερις συνθήκες noise, bias drift, scale factor και axis failure). Οι 42 συνθήκες προβλέπουν έως 84 clean/degraded estimator executions με μέγιστο δύο παράλληλα jobs. Τα επαναλαμβανόμενα clean controls δεν αποτελούν ανεξάρτητες επαναλήψεις. Προϋπόθεση ενεργοποίησης είναι η επιτυχής επικύρωση του bounded pilot και των πέντε οριζόντων 0.5, 1, 2, 3 και 5 s.
+
+Δεν έχει εγκριθεί πραγματική εκπαίδευση predictor, δεν έχουν ανοιχτεί held-out δεδομένα και δεν τεκμηριώνονται ακόμη οι υποθέσεις H1–H5. Βλ. [αναλυτική πρόοδο](MASTER_PROGRESS.md), [πειραματικό πρωτόκολλο](docs/publication/EXPERIMENTAL_DESIGN_V1.md) και [ταυτότητα stereo πηγών](docs/publication/development_stereo_cam1_identity.md).
+
 ## Evidence boundaries
 
 | Layer | Evidence |
@@ -101,17 +129,26 @@ python scripts/run_scenario_suite.py --num-seeds 20 --output results/scenario_su
 | Domain-shift detection | Experimental |
 | Navigation shield | Closed-loop Unit Validation |
 | Multi-seed degradations | Synthetic Validation |
-| EuRoC / TUM-VI | Pending Dataset Execution |
+| EuRoC stereo OpenVINS | Exploratory development evidence (6/6 pairs) |
+| TUM-VI / held-out evaluation | Pending |
 | ROS 2 / hardware | Validation Required |
 
 ## Περιορισμοί
 
 - Δεν έχει ολοκληρωθεί production-quality integrated VIO backend.
-- Τα public-dataset experiments παραμένουν pending.
-- Η logistic detector δεν έχει benchmark σε πραγματικά failure data.
+- Έχουν εκτελεστεί exploratory EuRoC development replays· η διευρυμένη μήτρα και η confirmatory αξιολόγηση EuRoC/TUM-VI εκκρεμούν.
+- Ο logistic detector δεν έχει επικυρωθεί σε πραγματικά failure δεδομένα· απαιτείται αξιολόγηση επάρκειας συμβάντων και ελέγχου της σύγχυσης από την πειραματική συνθήκη πριν από fitting.
 - Conformal coverage εξαρτάται από calibration assumptions.
 - Loop closure, relocalization, ROS 2, simulation και hardware execution είναι ελλιπή.
 - Η navigation shield είναι supervisory research logic και όχι formally verified controller.
+
+## Αναπαραγωγή του development design (χωρίς replay ή fitting)
+
+```bash
+python -m scripts.plan_stereo_diversity --output results/diversity_plan.json
+```
+
+Για την πραγματική εκτέλεση χρησιμοποιούνται τα [stereo development workflow](.github/workflows/openvins-stereo-development.yml), [bounded pilot workflow](.github/workflows/openvins-diversity-pilot.yml) και [recovered-corpus audit](.github/workflows/recovered-stereo-matrix-audit.yml). Ο planner δεν εκτελεί estimator και δεν χρησιμοποιεί held-out δεδομένα.
 
 ## Υπεύθυνη χρήση
 
