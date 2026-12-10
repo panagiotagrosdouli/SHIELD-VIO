@@ -1,5 +1,9 @@
 name: OpenVINS gated development diversity matrix
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'configs/paper/stereo_diversity_launch_20261210.json'
   workflow_dispatch:
     inputs:
       pilot_run_id:
@@ -30,6 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -43,6 +48,18 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # Only the explicit introduction of this dated launch receipt may dispatch a matrix.
+            test "$(git diff --diff-filter=A --name-only HEAD^ HEAD -- configs/paper/stereo_diversity_launch_20261210.json)" = configs/paper/stereo_diversity_launch_20261210.json
+            git show HEAD:"configs/paper/stereo_diversity_launch_20261210.json" > launch.json
+            jq -e '.scope == "development_only" and .training_authorized == false and .test_partition_loaded == false' launch.json
+            RUN_ID=$(jq -er .pilot_run_id launch.json)
+            ARTIFACT_ID=$(jq -er .pilot_artifact_id launch.json)
+            DIGEST=$(jq -er .pilot_artifact_sha256 launch.json)
+            test "$RUN_ID" = 48641252275
+            test "$ARTIFACT_ID" = 16461410138
+            test "$DIGEST" = 8ca2972a1b689f3f4e3978deb659f88298864c1230854fd4bd777aa312ed1c08
+          fi
           [[ "$RUN_ID" =~ ^[0-9]+$ && "$ARTIFACT_ID" =~ ^[0-9]+$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
           test "$(git hash-object configs/paper/stereo_diversity_plan.yaml)" = cb2741ee6066735545da1208ad8e75502d9bcf9c
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > pilot_run.json
@@ -68,6 +85,7 @@ jobs:
             pilot_run.json
             pilot_artifacts.json
             pilot_review.json
+            launch.json
             matrix.json
           if-no-files-found: warn
           retention-days: 30

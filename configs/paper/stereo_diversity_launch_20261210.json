@@ -1,0 +1,8 @@
+{
+  "pilot_run_id": "48641252275",
+  "pilot_artifact_id": "16461410138",
+  "pilot_artifact_sha256": "8ca2972a1b689f3f4e3978deb659f88298864c1230854fd4bd777aa312ed1c08",
+  "scope": "development_only",
+  "training_authorized": false,
+  "test_partition_loaded": false
+}
