@@ -7,6 +7,11 @@ on:
         description: Registered development sequence
         type: string
         required: true
+      episode_id:
+        description: Registered diversity episode or legacy_noise
+        type: string
+        required: false
+        default: legacy_noise
   pull_request:
     paths:
       - '.github/workflows/openvins-stereo-development.yml'
@@ -23,6 +28,7 @@ jobs:
     timeout-minutes: 150
     env:
       SEQUENCE: ${{ inputs.sequence || 'MH_02_easy' }}
+      EPISODE_ID: ${{ inputs.episode_id || 'legacy_noise' }}
       OPENVINS_REVISION: 69488123ed9362dd44b6f28e7f4680abbff1442b
       OPENVINS_IMAGE: osrf/ros:noetic-desktop-full
     steps:
@@ -44,6 +50,12 @@ jobs:
               raise ValueError('held-out sequence forbidden')
           print(f'split={split}')
           PY
+      - name: Resolve registered episode
+        id: episode
+        run: |
+          mkdir -p results/stereo
+          python -m scripts.resolve_stereo_episode --sequence "$SEQUENCE" --episode-id "$EPISODE_ID" \
+            --output results/stereo/episode_selection.json >> "$GITHUB_OUTPUT"
       - name: Acquire stereo registered development source
         run: |
           python -m scripts.acquire_euroc_development --sequence "$SEQUENCE" --stereo \
@@ -52,6 +64,12 @@ jobs:
           cp "data/euroc/$SEQUENCE/development_acquisition_receipt.json" results/stereo/
           cp "data/euroc/$SEQUENCE/portable_acquisition_manifest.json" results/stereo/
       - name: Reconstruct sensor-only ROS1 bag and matched perturbation
+        env:
+          EPISODE_KIND: ${{ steps.episode.outputs.kind }}
+          EPISODE_START: ${{ steps.episode.outputs.start_s }}
+          EPISODE_DURATION: ${{ steps.episode.outputs.duration_s }}
+          EPISODE_SEVERITY: ${{ steps.episode.outputs.severity }}
+          EPISODE_SEED: ${{ steps.episode.outputs.seed }}
         run: |
           python -m scripts.build_euroc_stereo_ros1_bag "data/euroc/$SEQUENCE" \
             --output data/clean.bag --receipt results/stereo/clean_bag_receipt.json
@@ -62,10 +80,15 @@ jobs:
           assert r["last_imu_ns"] - r["first_imu_ns"] >= 80_000_000_000
           PY
           python -m scripts.materialize_euroc_degradation "data/euroc/$SEQUENCE" \
-            --output "data/noise/$SEQUENCE" --kind imu_noise --start-s 60 --duration-s 20 --severity 0.6 --seed 42
+            --output "data/noise/$SEQUENCE" --kind "$EPISODE_KIND" --start-s "$EPISODE_START" \
+            --duration-s "$EPISODE_DURATION" --severity "$EPISODE_SEVERITY" --seed "$EPISODE_SEED"
           cp "data/noise/$SEQUENCE/degradation_receipt.json" results/stereo/
           python -m scripts.rewrite_euroc_imu_bag data/clean.bag --output data/noise.bag \
             --sequence-root "data/noise/$SEQUENCE" --receipt results/stereo/noise_bag_receipt.json
+          if [[ "$EPISODE_ID" != legacy_noise ]]; then
+            python -m scripts.resolve_stereo_episode --verify --sequence "$SEQUENCE" --episode-id "$EPISODE_ID" \
+              --output results/stereo/episode_selection.json --receipt-root results/stereo
+          fi
       - name: Restore pinned OpenVINS catkin workspace
         uses: actions/cache@v4
         with:
@@ -156,6 +179,9 @@ jobs:
           done
           sha256sum patches/openvins/headless-disable-image-transport.patch results/stereo/*/raw/*.txt > results/stereo/execution_hashes.txt
       - name: Import and build separate V3 labels
+        env:
+          EPISODE_CONDITION: ${{ steps.episode.outputs.condition }}
+          EPISODE_SEED: ${{ steps.episode.outputs.seed }}
         run: |
           set -euo pipefail
           for kind in clean noise; do
@@ -163,7 +189,7 @@ jobs:
             if [[ "$kind" == clean ]]; then
               source="data/euroc/$SEQUENCE"; condition=clean; seed=0
             else
-              source="data/noise/$SEQUENCE"; condition=imu_noise_severity_0.6_start_60.0_duration_20.0; seed=42
+              source="data/noise/$SEQUENCE"; condition="$EPISODE_CONDITION"; seed="$EPISODE_SEED"
             fi
             python -m scripts.import_openvins_run --estimate "$root/raw/state_estimate.txt" \
               --deviation "$root/raw/state_deviation.txt" --sequence-root "$source" --output "$root/imported"
@@ -174,11 +200,31 @@ jobs:
           done
           python -m scripts.audit_development_targets results/stereo/clean/canonical_v3 results/stereo/noise/canonical_v3 \
             --output results/stereo/paired_v3_audit.json
+      - name: Audit new episode before intervention across all horizons
+        if: env.EPISODE_ID != 'legacy_noise'
+        run: |
+          set -euo pipefail
+          for h in 0.5 1 2 3 5; do
+            python -m scripts.audit_preinjection_pair --clean results/stereo/clean/canonical_v3 \
+              --degraded results/stereo/noise/canonical_v3 --receipt results/stereo/degradation_receipt.json \
+              --horizon-seconds "$h" --output "results/stereo/preinjection_${h}.json"
+          done
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          for path in sorted(Path('results/stereo').glob('preinjection_*.json')):
+              r = json.loads(path.read_text())
+              if (any(r[k] != 0 for k in ('unmatched_clean_preinjection_samples',
+                      'unmatched_degraded_preinjection_samples', 'rows_with_feature_difference',
+                      'eligibility_disagreements', 'label_disagreements'))
+                      or r['jointly_eligible_preinjection_targets'] <= 0):
+                  raise SystemExit(f'Pre-intervention consistency blocked: {path}')
+          PY
       - name: Upload stereo pilot evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: openvins-stereo-${{ env.SEQUENCE }}
+          name: openvins-stereo-${{ env.SEQUENCE }}${{ env.EPISODE_ID != 'legacy_noise' && format('-{0}', env.EPISODE_ID) || '' }}
           path: results/stereo
           if-no-files-found: warn
           retention-days: 30
