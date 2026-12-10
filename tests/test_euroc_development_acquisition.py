@@ -115,3 +115,24 @@ def test_subset_hash_normalizes_path_representations(tmp_path: Path) -> None:
     mixed_digest = _files_sha256(root, [child.resolve()])
     assert mixed_digest == absolute_digest
     assert len(mixed_digest) == 64
+
+
+def test_partition_stereo_subset_handles_relative_root_and_absolute_members(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from scripts.acquire_euroc_development import _partition_camera_subset
+
+    monkeypatch.chdir(tmp_path)
+    root = Path("data/euroc/MH_02_easy")
+    members = [root / name for name in (
+        "mav0/cam0/data.csv", "mav0/imu0/data.csv", "mav0/cam1/data.csv",
+    )]
+    for path in members:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(str(path), encoding="utf-8")
+    absolute = [path.resolve() for path in members]
+    left, right = _partition_camera_subset(root, absolute)
+    assert left == absolute[:2]
+    assert right == absolute[2:]
+    assert _files_sha256(root, left) == _files_sha256(root, members[:2])
+    assert _partition_camera_subset(root, absolute[:2]) == (absolute[:2], [])
