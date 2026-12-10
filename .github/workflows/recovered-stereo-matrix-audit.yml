@@ -1,6 +1,10 @@
 name: Recovered stereo matrix audit
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/recovered-stereo-matrix-audit.yml'
+      - 'scripts/assemble_recovered_stereo_matrix.py'
 permissions:
   contents: read
   actions: read
