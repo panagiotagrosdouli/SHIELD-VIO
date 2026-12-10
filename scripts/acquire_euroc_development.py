@@ -19,6 +19,7 @@ from scripts.convert_euroc_rosbag import (
     _sha256,
     _source_bytes,
     build_asl_calibrations,
+    build_asl_camera_calibration,
     convert_openvins_ground_truth,
     convert_rosbag,
 )
@@ -169,6 +170,7 @@ def _member_relative_to_sequence(member_name: str, sequence: str) -> str | None:
 def _selected_asl_members(
     archive: zipfile.ZipFile,
     sequence: str,
+    *, stereo: bool = False,
 ) -> list[tuple[zipfile.ZipInfo, str]]:
     selected: list[tuple[zipfile.ZipInfo, str]] = []
     for info in archive.infolist():
@@ -180,6 +182,8 @@ def _selected_asl_members(
         keep = (
             relative == "mav0/cam0/data.csv"
             or relative == "mav0/imu0/data.csv"
+            or (stereo and (relative == "mav0/cam1/data.csv"
+                or (relative.startswith("mav0/cam1/data/") and relative.lower().endswith(".png"))))
             or (
                 relative.startswith("mav0/cam0/data/")
                 and relative.lower().endswith(".png")
@@ -208,6 +212,16 @@ def _extract_selected_asl_members(
     return extracted, camera_frames
 
 
+def _partition_camera_subset(root: Path, paths: list[Path]) -> tuple[list[Path], list[Path]]:
+    """Partition extracted members using the same normalized paths as the hash."""
+    root = root.resolve()
+    legacy, right = [], []
+    for path in paths:
+        relative = path.resolve().relative_to(root).as_posix()
+        (right if relative.startswith("mav0/cam1/") else legacy).append(path)
+    return legacy, right
+
+
 def _remote_identity(info: dict[str, Any]) -> dict[str, Any]:
     etag = info.get("ETag", info.get("etag"))
     size = info.get("size", info.get("ContentLength"))
@@ -227,8 +241,9 @@ def _selective_huggingface_asl(
     imu: Path,
     openvins_revision: str,
     expected_subset_sha256: str | None,
+    stereo: bool = False,
 ) -> dict[str, Any]:
-    """Extract cam0+imu0 for one sequence using HTTP range requests only."""
+    """Extract the legacy verified subset, optionally including separately hashed cam1."""
 
     try:
         import fsspec
@@ -262,12 +277,14 @@ def _selective_huggingface_asl(
             remote_info = {"etag": None, "archive_bytes": None}
 
         with zipfile.ZipFile(remote) as archive:
-            selected = _selected_asl_members(archive, sequence)
+            selected = _selected_asl_members(archive, sequence, stereo=stereo)
             container_member: str | None = None
             nested_archive_sha256: str | None = None
             nested_archive_bytes: int | None = None
 
             required = {"mav0/cam0/data.csv", "mav0/imu0/data.csv"}
+            if stereo:
+                required.add("mav0/cam1/data.csv")
             present = {relative for _, relative in selected}
             if not required <= present:
                 nested_candidates = [
@@ -295,7 +312,7 @@ def _selective_huggingface_asl(
                 nested_archive_bytes = int(nested_path.stat().st_size)
                 try:
                     with zipfile.ZipFile(nested_path) as nested:
-                        selected = _selected_asl_members(nested, sequence)
+                        selected = _selected_asl_members(nested, sequence, stereo=stereo)
                         present = {relative for _, relative in selected}
                         missing = sorted(required - present)
                         if missing:
@@ -325,7 +342,12 @@ def _selective_huggingface_asl(
                     f"{camera_frames}"
                 )
 
-    subset_sha256 = _files_sha256(output_root, extracted_source_files)
+    left_imu, right_files = _partition_camera_subset(output_root, extracted_source_files)
+    subset_sha256 = _files_sha256(output_root, left_imu)
+    stereo_files = right_files if stereo else []
+    stereo_sha256 = _files_sha256(output_root, stereo_files) if stereo_files else None
+    if stereo and sum(p.suffix.lower() == '.png' for p in stereo_files) < 100:
+        raise ValueError('missing or incomplete cam1 stream')
     checksum_status = "observed_unfrozen"
     if expected_subset_sha256 is not None:
         normalized = str(expected_subset_sha256).strip().lower()
@@ -349,6 +371,11 @@ def _selective_huggingface_asl(
         yaml.safe_dump(imu_calibration, sort_keys=False),
         encoding="utf-8",
     )
+    if stereo:
+        (output_root / 'mav0/cam1/sensor.yaml').write_text(
+            yaml.safe_dump(build_asl_camera_calibration(imucam, 'cam1'), sort_keys=False),
+            encoding='utf-8',
+        )
     ground_truth_count = convert_openvins_ground_truth(
         ground_truth,
         output_root / "mav0/state_groundtruth_estimate0/data.csv",
@@ -367,6 +394,8 @@ def _selective_huggingface_asl(
         "ground_truth_samples": ground_truth_count,
         "source_member_count": member_count,
         "source_subset_sha256": subset_sha256,
+        "cam1_subset_sha256": stereo_sha256,
+        "cam1_checksum_status": "observed_unfrozen" if stereo else None,
         "container_member": container_member,
         "nested_archive_sha256": nested_archive_sha256,
         "nested_archive_bytes": nested_archive_bytes,
@@ -397,7 +426,7 @@ def _selective_huggingface_asl(
         "conversion": conversion,
         "claim_boundary": (
             "Development-only selective extraction from a public aggregate mirror. "
-            "Only cam0 and imu0 source files for the registered sequence are fetched; "
+            "The original cam0/imu0 checksum is preserved; optional cam1 has a separate observed hash. "
             "ground truth/calibration are pinned OpenVINS inputs. This is not "
             "confirmatory dataset identity."
         ),
@@ -416,6 +445,7 @@ def acquire(
     *,
     registry_path: Path,
     split_config: Path,
+    stereo: bool = False,
 ) -> dict[str, Any]:
     registry = _mapping(registry_path)
     sequences = registry.get("sequences")
@@ -482,6 +512,8 @@ def acquire(
             openvins_revision=revision,
             evidence_scope="PUBLIC_DATASET_DEVELOPMENT_ACQUISITION",
         )
+        if stereo and not (output_root / "mav0/cam1/data.csv").is_file():
+            raise ValueError("primary source lacks cam1")
         source = {
             "kind": str(entry["source_kind"]),
             "google_drive_file_id": file_id,
@@ -509,6 +541,7 @@ def acquire(
             imu=imu,
             openvins_revision=revision,
             expected_subset_sha256=fallback.get("expected_subset_sha256"),
+            stereo=stereo,
         )
         fallback_source = conversion["source"]
         checksum_status = str(fallback_source["checksum_status"])
@@ -566,6 +599,7 @@ def acquire(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sequence", required=True)
+    parser.add_argument("--stereo", action="store_true", help="Require cam1; preserve legacy subset identity")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
     parser.add_argument(
@@ -585,6 +619,7 @@ def main() -> None:
         args.work_dir,
         registry_path=args.registry,
         split_config=args.split_config,
+        stereo=args.stereo,
     )
     print(json.dumps(receipt, indent=2, sort_keys=True))
 

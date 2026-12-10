@@ -1,0 +1,167 @@
+name: OpenVINS stereo development pilot
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/openvins-stereo-development.yml'
+      - 'scripts/acquire_euroc_development.py'
+      - 'scripts/build_euroc_stereo_ros1_bag.py'
+      - 'scripts/rewrite_euroc_imu_bag.py'
+      - 'tests/test_euroc_development_acquisition.py'
+      - 'tests/test_build_euroc_stereo_ros1_bag.py'
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      SEQUENCE: MH_02_easy
+      OPENVINS_REVISION: 69488123ed9362dd44b6f28e7f4680abbff1442b
+      OPENVINS_IMAGE: osrf/ros:noetic-desktop-full
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev,dataset]'
+      - name: Test stereo acquisition and ROS1 writer
+        run: pytest -q tests/test_euroc_development_acquisition.py tests/test_build_euroc_stereo_ros1_bag.py
+      - name: Acquire stereo registered development source
+        run: |
+          python -m scripts.acquire_euroc_development --sequence "$SEQUENCE" --stereo \
+            --output "data/euroc/$SEQUENCE" --work-dir "data/euroc_sources/$SEQUENCE"
+          mkdir -p results/stereo
+          cp "data/euroc/$SEQUENCE/development_acquisition_receipt.json" results/stereo/
+          cp "data/euroc/$SEQUENCE/portable_acquisition_manifest.json" results/stereo/
+      - name: Reconstruct sensor-only ROS1 bag and matched perturbation
+        run: |
+          python -m scripts.build_euroc_stereo_ros1_bag "data/euroc/$SEQUENCE" \
+            --output data/clean.bag --receipt results/stereo/clean_bag_receipt.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          r = json.loads(Path("results/stereo/clean_bag_receipt.json").read_text())
+          assert r["last_imu_ns"] - r["first_imu_ns"] >= 80_000_000_000
+          PY
+          python -m scripts.materialize_euroc_degradation "data/euroc/$SEQUENCE" \
+            --output "data/noise/$SEQUENCE" --kind imu_noise --start-s 60 --duration-s 20 --severity 0.6 --seed 42
+          cp "data/noise/$SEQUENCE/degradation_receipt.json" results/stereo/
+          python -m scripts.rewrite_euroc_imu_bag data/clean.bag --output data/noise.bag \
+            --sequence-root "data/noise/$SEQUENCE" --receipt results/stereo/noise_bag_receipt.json
+      - name: Restore pinned OpenVINS catkin workspace
+        uses: actions/cache@v4
+        with:
+          path: .cache/openvins_noetic_ws
+          key: openvins-noetic-69488123ed9362dd44b6f28e7f4680abbff1442b-v1
+
+      - name: Build pinned OpenVINS serial estimator
+        run: |
+          set -euo pipefail
+          docker pull "$OPENVINS_IMAGE"
+          # Persist the installed ROS dependencies in the image used at runtime.
+          # The catkin workspace itself remains on the mounted host volume.
+          container=shield-vio-openvins-build
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          docker run --name "$container" \
+            -e OPENVINS_REVISION="$OPENVINS_REVISION" \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            "$OPENVINS_IMAGE" \
+            bash -lc '
+              set -euo pipefail
+              source /opt/ros/noetic/setup.bash
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends git python3-rosdep
+              ws=/workspace/.cache/openvins_noetic_ws
+              mkdir -p "$ws/src"
+              if [[ ! -d "$ws/src/open_vins/.git" ]]; then
+                rm -rf "$ws/src/open_vins"
+                git clone https://github.com/rpng/open_vins.git "$ws/src/open_vins"
+              fi
+              # The cached checkout is mounted from the host and may have a
+              # different owner than container root; trust this exact repo path.
+              git config --global --add safe.directory "$ws/src/open_vins"
+              git -C "$ws/src/open_vins" fetch origin "$OPENVINS_REVISION" --depth 1
+              # A restored build cache may already contain the headless patch.
+              # Reset tracked files in this disposable dependency checkout only.
+              git -C "$ws/src/open_vins" checkout --detach --force "$OPENVINS_REVISION"
+              test "$(git -C "$ws/src/open_vins" rev-parse HEAD)" = "$OPENVINS_REVISION"
+              git -C "$ws/src/open_vins" diff --quiet HEAD --
+              git -C "$ws/src/open_vins" apply --check /workspace/patches/openvins/headless-disable-image-transport.patch
+              git -C "$ws/src/open_vins" apply /workspace/patches/openvins/headless-disable-image-transport.patch
+              git -C "$ws/src/open_vins" diff --check
+              rosdep update
+              rosdep install \
+                --from-paths "$ws/src" \
+                --ignore-src \
+                --rosdistro noetic \
+                -r -y
+              cd "$ws"
+              catkin_make -DCMAKE_BUILD_TYPE=Release -j2
+            '
+          docker commit "$container" shield-vio-openvins:runtime >/dev/null
+          docker rm "$container" >/dev/null
+          trap - EXIT
+
+      - name: Execute clean and degraded OpenVINS without ground truth
+        run: |
+          set -euo pipefail
+          for kind in clean noise; do
+            mkdir -p "results/stereo/$kind/raw"
+            docker run --rm --user 0:0 --entrypoint /bin/bash \
+              -e KIND="$kind" -v "$PWD:/workspace" -w /workspace shield-vio-openvins:runtime -c '
+              set -eo pipefail
+              export ROS_MASTER_URI=http://localhost:11311
+              source /opt/ros/noetic/setup.bash
+              source /workspace/.cache/openvins_noetic_ws/devel/setup.bash
+              set -u
+              executable=/workspace/.cache/openvins_noetic_ws/devel/lib/ov_msckf/ros1_serial_msckf
+              ldd "$executable" | tee /tmp/ldd.txt
+              if grep -q "not found" /tmp/ldd.txt; then exit 1; fi
+              roscore >/tmp/roscore.log 2>&1 &
+              for _ in $(seq 1 30); do
+                if rosparam list >/dev/null 2>&1; then break; fi
+                sleep 1
+              done
+              rosparam list >/dev/null
+              cfg=/workspace/.cache/openvins_noetic_ws/src/open_vins/config/euroc_mav/estimator_config.yaml
+              out=/workspace/results/stereo/$KIND/raw
+              rosrun ov_msckf ros1_serial_msckf "$cfg" \
+                __name:=ros1_serial_msckf _path_bag:="/workspace/data/$KIND.bag" \
+                _bag_start:=0.0 _bag_durr:=-1.0 _use_stereo:=true _max_cameras:=2 \
+                _save_total_state:=true _filepath_est:="$out/state_estimate.txt" \
+                _filepath_std:="$out/state_deviation.txt" _verbosity:=INFO
+              test -s "$out/state_estimate.txt"
+              test -s "$out/state_deviation.txt"
+            '
+          done
+          sha256sum patches/openvins/headless-disable-image-transport.patch results/stereo/*/raw/*.txt > results/stereo/execution_hashes.txt
+      - name: Import and build separate V3 labels
+        run: |
+          set -euo pipefail
+          for kind in clean noise; do
+            root="results/stereo/$kind"
+            if [[ "$kind" == clean ]]; then
+              source="data/euroc/$SEQUENCE"; condition=clean; seed=0
+            else
+              source="data/noise/$SEQUENCE"; condition=imu_noise_severity_0.6_start_60.0_duration_20.0; seed=42
+            fi
+            python -m scripts.import_openvins_run --estimate "$root/raw/state_estimate.txt" \
+              --deviation "$root/raw/state_deviation.txt" --sequence-root "$source" --output "$root/imported"
+            python -m scripts.build_public_v2_canonical --run-dir "$root/imported" --sequence-root "$source" \
+              --output "$root/canonical_v3" --dataset euroc --sequence "$SEQUENCE" --estimator openvins \
+              --split train --failure-config configs/paper/failure_primary_v3.yaml \
+              --degradation-condition "$condition" --seed "$seed"
+          done
+          python -m scripts.audit_development_targets results/stereo/clean/canonical_v3 results/stereo/noise/canonical_v3 \
+            --output results/stereo/paired_v3_audit.json
+      - name: Upload stereo pilot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openvins-stereo-mh02
+          path: results/stereo
+          if-no-files-found: warn
+          retention-days: 30
