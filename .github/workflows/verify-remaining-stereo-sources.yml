@@ -1,0 +1,80 @@
+name: Verify remaining development stereo sources
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/verify-remaining-stereo-sources.yml'
+      - 'scripts/verify_new_stereo_source.py'
+      - 'tests/test_verify_new_stereo_source.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        sequence:
+          - V1_01_easy
+          - MH_03_medium
+          - V1_02_medium
+          - V2_01_easy
+          - V2_02_medium
+    env:
+      SEQUENCE: ${{ matrix.sequence }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev,dataset]'
+      - name: Acquire and check registered stereo source
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python -m scripts.acquire_euroc_development --sequence "$SEQUENCE" --stereo \
+            --output "data/euroc/$SEQUENCE" --work-dir "data/source/$SEQUENCE"
+          cp "data/euroc/$SEQUENCE/development_acquisition_receipt.json" evidence/
+          cp "data/euroc/$SEQUENCE/portable_acquisition_manifest.json" evidence/
+          python -m scripts.build_euroc_stereo_ros1_bag "data/euroc/$SEQUENCE" \
+            --output data/clean.bag --receipt evidence/clean_bag_receipt.json
+          python -m scripts.verify_new_stereo_source --sequence "$SEQUENCE" --root evidence \
+            --output evidence/verification.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stereo-source-verification-${{ matrix.sequence }}
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 30
+  summary:
+    needs: verify-source
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: stereo-source-verification-*
+          path: collected
+      - name: Verify five complete acquisition records
+        env:
+          MATRIX_RESULT: ${{ needs.verify-source.result }}
+        run: |
+          python -m scripts.verify_new_stereo_source --aggregate --root collected --output verification_summary.json
+          test "$MATRIX_RESULT" = success
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stereo-source-verification-summary
+          path: verification_summary.json
+          if-no-files-found: warn
+          retention-days: 30
