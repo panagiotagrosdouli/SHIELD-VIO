@@ -5,6 +5,9 @@ on:
       - '.github/workflows/predictor-corpus-materialization.yml'
       - 'scripts/materialize_predictor_corpus.py'
       - 'tests/test_materialize_predictor_corpus.py'
+      - 'scripts/review_materialized_corpus.py'
+      - 'tests/test_review_materialized_corpus.py'
+      - 'scripts/audit_baseline_signal_support.py'
   workflow_dispatch:
   workflow_run:
     workflows: ['OpenVINS gated development diversity matrix']
@@ -88,12 +91,23 @@ jobs:
         run: |
           python -m scripts.materialize_predictor_corpus --baseline baseline --expanded expanded --output canonical --receipt corpus_receipt.json
           jq -e '.distinct_runs == 54 and .complete_expected_corpus == true and .training_authorized == false' corpus_receipt.json
+      - name: Review materialized real targets and signal coverage
+        run: |
+          python -m scripts.review_materialized_corpus --root canonical --receipt corpus_receipt.json --output final_corpus_review.json
+          jq -e '.training_authorized == false and .baseline_selection_authorized == false and .test_partition_loaded == false and .confirmatory == false' final_corpus_review.json
+      - name: Verify partial review remains blocked
+        if: github.event_name == 'pull_request'
+        run: jq -e '.partial_fixture == true and .distinct_runs == 4 and .minimum_review_checks_pass == false' final_corpus_review.json
+      - name: Verify complete review scope
+        if: github.event_name != 'pull_request'
+        run: jq -e '.partial_fixture == false and .distinct_runs == 54' final_corpus_review.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: predictor-corpus-materialization
           path: |
             corpus_receipt.json
+            final_corpus_review.json
             canonical/
             assembly.json
             baseline_preflight.json
