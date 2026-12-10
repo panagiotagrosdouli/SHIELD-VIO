@@ -1,0 +1,42 @@
+name: OpenVINS bounded diversity pilot
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/openvins-diversity-pilot.yml'
+      - 'scripts/resolve_stereo_episode.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify pinned successful timing audit and unchanged plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object configs/paper/stereo_diversity_plan.yaml)" = cb2741ee6066735545da1208ad8e75502d9bcf9c
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48639761539" > timing_run.json
+          jq -e '.conclusion == "success" and .head_sha == "d957aa887532b83114fead0e950757a30879a8df" and .path == ".github/workflows/recovered-stereo-matrix-audit.yml"' timing_run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16453601388" > timing_artifact.json
+          jq -e '.expired == false and .digest == "sha256:d7497d8d669439e58a942821c96aed8e68769307ef41aba668edf4764a023efd" and .workflow_run.id == 48639761539' timing_artifact.json
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48639761539
+          name: recovered-stereo-matrix-audit
+          path: timing
+      - name: Verify report and selected pilot
+        run: |
+          jq -e '.planned_runs == 42 and .timing_passed == 42 and .timing_blocked == 0 and .confirmatory == false and .training_authorized == false and .replay_authorized == false and .test_partition_loaded == false and ([.runs[] | select(.sequence == "MH_02_easy" and .episode.id == "bias_drift_medium" and .timing_pass == true)] | length == 1)' timing/diversity_timing.json
+  pilot:
+    needs: audit-gate
+    uses: ./.github/workflows/openvins-stereo-development.yml
+    with:
+      sequence: MH_02_easy
+      episode_id: bias_drift_medium
