@@ -1,0 +1,47 @@
+name: Real bias drift repeatability
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/real-bias-drift-repeatability.yml'
+      - 'scripts/audit_bias_drift_repeatability.py'
+      - 'tests/test_audit_bias_drift_repeatability.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - name: Fetch and hash exact completed real replay artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch_artifact() {
+            local id="$1" digest="$2" run="$3" dest="$4"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --arg digest "sha256:$digest" --argjson run "$run" '.expired == false and .name == "openvins-stereo-MH_02_easy-bias_drift_medium" and .digest == $digest and .workflow_run.id == $run'
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip"
+            echo "$digest  $id.zip" | sha256sum -c -
+            mkdir "$dest"
+            unzip -q "$id.zip" -d "$dest"
+            rm "$id.zip"
+          }
+          fetch_artifact 16461410138 8ca2972a1b689f3f4e3978deb659f88298864c1230854fd4bd777aa312ed1c08 48641252275 pilot
+          fetch_artifact 16465280058 41ca51a3d968c2e2cb5b424a1979c09fdd0a0316b8cd2e5f3348c89e8737714b 48656955094 repeat
+      - name: Verify actual canonical repeatability
+        run: python -m scripts.audit_bias_drift_repeatability --pilot pilot --repeat repeat --output repeatability.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-bias-drift-repeatability
+          path: repeatability.json
+          if-no-files-found: warn
+          retention-days: 30
