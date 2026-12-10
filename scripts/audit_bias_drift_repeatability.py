@@ -40,11 +40,15 @@ def compare_runs(left, right):
             "pass": bool(close.all() and same_events and not labels and not eligibility)}
 
 
+def same_sensor_subsets(left, right):
+    keys = ("cam0_imu_subset_sha256", "cam1_subset_sha256")
+    return all(left[key] == right[key] for key in keys)
+
+
 def assess(pilot, repeat):
     a = inspect(pilot, PILOT_SEQUENCE, PILOT_EPISODE, pilot=True)
     b = inspect(repeat, PILOT_SEQUENCE, PILOT_EPISODE)
-    source_keys = ("cam0_subset_sha256", "cam1_subset_sha256", "imu_subset_sha256")
-    same_source = all(a["source"][key] == b["source"][key] for key in source_keys)
+    same_source = same_sensor_subsets(a["source"], b["source"])
     receipts = [json.loads((root / "degradation_receipt.json").read_text()) for root in (pilot, repeat)]
     degradation_keys = ("episode", "origin_ns", "source_imu_sha256", "output_imu_sha256", "perturbed_samples")
     same_intervention = all(receipts[0][key] == receipts[1][key] for key in degradation_keys)

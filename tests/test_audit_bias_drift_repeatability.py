@@ -1,8 +1,9 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
-from scripts.audit_bias_drift_repeatability import compare_runs
+from scripts.audit_bias_drift_repeatability import compare_runs, same_sensor_subsets
 
 
 def sample():
@@ -29,3 +30,11 @@ def test_timestamp_mismatch_blocks():
     a, b = sample(), sample()
     b.timestamps_ns[0] = 0
     assert not compare_runs(a, b)["pass"]
+
+
+def test_source_receipt_uses_combined_cam0_imu_digest():
+    a = {"cam0_imu_subset_sha256": "a", "cam1_subset_sha256": "b"}
+    assert same_sensor_subsets(a, dict(a))
+    assert not same_sensor_subsets(a, dict(a, cam1_subset_sha256="c"))
+    with pytest.raises(KeyError):
+        same_sensor_subsets(a, {"cam1_subset_sha256": "b"})
