@@ -1,0 +1,63 @@
+name: V3 corpus readiness smoke
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/check_v3_corpus_readiness.py'
+      - 'tests/test_v3_corpus_readiness.py'
+      - '.github/workflows/v3-corpus-readiness.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_v3_corpus_readiness.py
+      - name: Fetch recorded real MH_01 OpenVINS development artifact
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48432409785
+          name: shield-vio-openvins-euroc-mh01
+          path: source
+      - name: Assemble existing V3 development pair only
+        run: |
+          set -euo pipefail
+          mkdir -p corpus/MH_01_easy/clean/seed_0 corpus/MH_01_easy/imu_noise_severity_0.6_start_80.0_duration_20.0/seed_42
+          cp -a source/canonical_v3 corpus/MH_01_easy/clean/seed_0/canonical
+          cp -a source/degraded/canonical_v3 corpus/MH_01_easy/imu_noise_severity_0.6_start_80.0_duration_20.0/seed_42/canonical
+      - name: Verify partial real corpus is correctly blocked
+        run: |
+          set -euo pipefail
+          set +e
+          python -m scripts.check_v3_corpus_readiness --artifacts-root corpus --output readiness.json
+          code=$?
+          set -e
+          test "$code" -eq 1
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("readiness.json").read_text())
+          train = report["partitions"]["train"]
+          assert train["invalid_runs"] == [], train
+          assert train["positive_windows"] == 40 and train["negative_windows"] == 2879, train
+          assert train["failure_events"] == 1
+          assert train["missing_sequences"] == ["MH_02_easy", "V1_01_easy"]
+          assert report["minimum_data_checks_pass"] is False
+          assert report["training_authorized"] is False
+          assert report["test_partition_loaded"] is False
+          print("PASS: verified the known V3 pair; incomplete corpus correctly blocked.")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v3-readiness-real-partial-corpus
+          path: readiness.json
+          if-no-files-found: warn
+          retention-days: 30
