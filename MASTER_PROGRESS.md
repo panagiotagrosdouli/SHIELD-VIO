@@ -295,3 +295,22 @@ PR #143 merged as `e83e21c87fbf89a7d9f7f1e149c9b0898a186f40` after CI [484994436
 PR #142 corrected ordinary acquisition run [48498644344](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48498644344) passed. In [48498644402](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48498644402) stereo acquisition and reconstructed clean/degraded sensor bags passed; estimator build/replay remained incomplete at this check. Do not equate acquisition success with estimator accuracy.
 
 PR #144 stages a manually dispatched six-sequence OpenVINS matrix, using registered split membership, a successful MH_02 replay/artifact prerequisite, and 12 planned runs with two parallel jobs. The matrix is not dispatched. Its aggregate audit excludes the original MH_01 bag smoke because replay start and record-clock provenance differ. No confirmatory protocol change, predictor fitting, held-out access, or H1–H5 claim.
+
+
+### Successful MH_02 stereo replay and pre-injection audit (2026-12-10)
+
+PR #142 candidate `138236c8460bef06765d966b08c52f8c67603e89` completed the [MH_02 stereo replay 48498644402](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48498644402) successfully, including the pinned OpenVINS build, both estimator replays without ground truth input, canonical V3 import, label audit and artifact upload. Artifact [16380703427](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48498644402/artifacts/16380703427), archive SHA-256 `33d173b6284630e9298f09eb92e3de860c63df39be0632221827a205e10c6b8e`. Both runs exported 2,258 state rows. The reconstructed sensor-only bags use sensor-header record times and replay start zero; do not pool with the original MH_01 bag smoke.
+
+| Horizon (s) | Clean positive / negative | Noise positive / negative |
+|---|---:|---:|
+| 0.5 | 0 / 1924 | 10 / 251 |
+| 1 | 0 / 1914 | 20 / 241 |
+| 2 | 0 / 1894 | 40 / 221 |
+| 3 | 0 / 1874 | 60 / 201 |
+| 5 | 0 / 1834 | 100 / 161 |
+
+The clean replay has zero events; the noise replay has one event (60–80 s episode, severity 0.6, seed 42). At 2 s the pair totals 40 positive and 2,115 negative eligible windows (1.856% positive). One event is not 40 independent observations. ATE/RPE were not established by this workflow; NIS and visual tracking observables remain unavailable in the imported state export. The pilot demonstrates execution and label availability, not generalization, training readiness, or confirmatory source identity.
+
+PR #145 candidate `7367d0367f4d43a699c0b0ceaabf697ce1562c3d` passed [CI 48500354564](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48500354564) and [real MH_01 pre-injection audit 48500354718](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48500354718). Artifact [16380153001](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/48500354718/artifacts/16380153001), archive SHA-256 `69c84bf8c140c38229eb13fa187b295f28cbc7e2606e4394c480fde2ec528791`. The logged report shows 701 exactly matched pre-intervention timestamps, zero unmatched samples on either side, zero rows differing at rtol 1e-8/atol 1e-10, 661 timestamps with a 2 s horizon ending strictly before intervention, zero eligibility disagreements and zero label disagreements among 360 jointly eligible targets. The degraded event starts 4.955 s after injection; no clean event. These are descriptive findings for the existing MH_01 pair, not proof of causal equality, no leakage, or failure attribution.
+
+During review of PR #144, the aggregate matrix step was found to search for `canonical_manifest.json` although the canonical writer and reader use `manifest.json`. Candidate [a7c6043](https://github.com/panagiotagrosdouli/SHIELD-VIO/commit/a7c6043e7d462d18d42d04d3865721084e24bd5a) fixes discovery to select only `*/canonical_v3/manifest.json` and adds a regression test executing the workflow's shell discovery against clean/noise and noncanonical fixture paths. Fresh candidate CI is required; the full matrix has not been dispatched. PRs #142, #144, #145 remain draft at this check. No estimator accuracy promotion, predictor fitting, test partition access, or H1–H5 validation is authorized.
