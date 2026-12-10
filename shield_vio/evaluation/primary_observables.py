@@ -338,6 +338,15 @@ def build_primary_observables(
     alignment_mask = gt_observable & pose_finite
     if int(np.sum(alignment_mask)) < 3:
         raise ValueError("fewer than three finite estimator poses have nearby ground truth")
+    protocol_prefix = (
+        failure_definition.alignment_prefix_seconds if failure_definition is not None else None
+    )
+    if protocol_prefix is not None:
+        if diagnostic_alignment_end_ns is not None:
+            raise ValueError("diagnostic cutoff cannot override the versioned alignment protocol")
+        diagnostic_alignment_end_ns = int(timestamps[0]) + round(protocol_prefix * 1e9)
+        if diagnostic_alignment_end_ns >= timestamps[-1]:
+            raise ValueError("run must extend beyond the versioned alignment prefix")
     fit_mask = alignment_mask.copy()
     if diagnostic_alignment_end_ns is not None:
         fit_mask &= timestamps <= diagnostic_alignment_end_ns
@@ -522,7 +531,7 @@ def build_primary_observables(
         # Prefix samples estimate the transform and are not scored by this diagnostic.
         post_fit = timestamps > diagnostic_alignment_end_ns
         for name in ("position_error_m", "orientation_error_deg", "translation_rpe_1s_m"):
-            sources[name] = f"DIAGNOSTIC ONLY: fixed-prefix SE(3), cutoff {diagnostic_alignment_end_ns}"
+            sources[name] = f"fixed-prefix SE(3), cutoff {diagnostic_alignment_end_ns}; protocol={protocol_prefix is not None}"
         for name in observable:
             observable[name] &= post_fit
     return PrimaryObservableTable(timestamps, values, observable, applicable, sources)
