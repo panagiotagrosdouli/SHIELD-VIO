@@ -1,0 +1,62 @@
+name: V1_02 stereo timestamp diagnostic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/v102-stereo-timestamp-diagnostic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev,dataset]'
+      - name: Acquire registered calibration source
+        run: |
+          python -m scripts.acquire_euroc_development --sequence V1_02_medium --stereo \
+            --output data/v102 --work-dir data/source
+      - name: Report exact timestamp intersection without modifying sensor streams
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from shield_vio.datasets.euroc import read_camera_frames
+          source = Path("data/v102")
+          a, b = ([f.timestamp_ns for f in read_camera_frames(source, camera=c)] for c in ("cam0", "cam1"))
+          x, y = set(a), set(b)
+          common = sorted(x & y)
+          def describe(values, other):
+              missing = sorted(set(values) - other)
+              return {"rows": len(values), "unique": len(set(values)),
+                      "strictly_increasing": all(u < v for u, v in zip(values, values[1:])),
+                      "unmatched_count": len(missing),
+                      "unmatched_first_20_ns": missing[:20],
+                      "unmatched_last_20_ns": missing[-20:],
+                      "unmatched_inside_common_span": sum(common[0] <= t <= common[-1] for t in missing) if common else None,
+                      "first_ns": values[0] if values else None,
+                      "last_ns": values[-1] if values else None}
+          receipt = json.loads((source / "development_acquisition_receipt.json").read_text())
+          report = {"sequence": "V1_02_medium", "split": "calibration",
+                    "source": receipt["source"], "cam0": describe(a, y), "cam1": describe(b, x),
+                    "exact_common_pairs": len(common),
+                    "common_first_ns": common[0] if common else None,
+                    "common_last_ns": common[-1] if common else None,
+                    "exact_lists_equal": a == b, "streams_modified": False,
+                    "confirmatory": False, "training_authorized": False}
+          Path("timestamp_diagnostic.json").write_text(json.dumps(report, indent=2) + "\n")
+          print(json.dumps(report, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v102-stereo-timestamp-diagnostic
+          path: |
+            timestamp_diagnostic.json
+            data/v102/development_acquisition_receipt.json
+          if-no-files-found: warn
+          retention-days: 30
