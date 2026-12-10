@@ -1,0 +1,46 @@
+name: Stereo matrix preflight smoke
+on:
+  pull_request:
+    paths:
+      - 'scripts/check_stereo_matrix_preflight.py'
+      - '.github/workflows/stereo-matrix-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  partial-pair:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48498644402
+          name: openvins-stereo-mh02
+          path: collected/openvins-stereo-MH_02_easy
+      - name: Validate partial real corpus and prohibit training
+        run: |
+          python -m scripts.check_stereo_matrix_preflight --root collected --output matrix_preflight.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          r = json.loads(Path("matrix_preflight.json").read_text())
+          assert r["expected_pairs"] == 6 and r["valid_pairs"] == 1, r
+          assert len(r["missing_sequences"]) == 5 and not r["invalid_pairs"], r
+          assert not r["minimum_data_checks_pass"] and not r["training_authorized"], r
+          assert not r["test_partition_loaded"], r
+          audits = r["paired_audits"]["MH_02_easy"]
+          assert len(audits) == 5 and all(a["rows_with_feature_difference"] == 0 for a in audits)
+          assert all(a["label_disagreements"] == 0 for a in audits)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stereo-matrix-partial-preflight
+          path: matrix_preflight.json
+          if-no-files-found: error
