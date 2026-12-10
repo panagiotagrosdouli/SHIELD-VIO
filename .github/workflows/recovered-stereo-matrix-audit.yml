@@ -10,6 +10,9 @@ on:
     paths:
       - '.github/workflows/recovered-stereo-matrix-audit.yml'
       - 'scripts/assemble_recovered_stereo_matrix.py'
+      - 'scripts/audit_stereo_diversity_timing.py'
+      - 'scripts/plan_stereo_diversity.py'
+      - 'configs/paper/stereo_diversity_plan.yaml'
 permissions:
   contents: read
   actions: read
@@ -68,6 +71,21 @@ jobs:
           python -m scripts.check_stereo_matrix_preflight --root collected --output matrix_preflight.json
       - name: Audit proposed timing against clean development references
         run: python -m scripts.audit_stereo_diversity_timing --root collected --output diversity_timing.json
+      - name: Require feasible candidate timing on pull requests
+        if: github.event_name == 'pull_request'
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('diversity_timing.json').read_text())
+          if not (report['planned_runs'] == 42 and report['timing_passed'] == 42
+                  and report['timing_blocked'] == 0 and not report['blocked']
+                  and report['replay_authorized'] is False
+                  and report['training_authorized'] is False
+                  and report['confirmatory'] is False
+                  and report['test_partition_loaded'] is False):
+              raise SystemExit('Candidate timing is not feasible or violates claim boundaries')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
