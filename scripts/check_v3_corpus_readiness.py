@@ -31,6 +31,10 @@ def assess(root: Path, split_config: Path, failure_config: Path, *,
             sequence_root = root / sequence
             paths = sorted(p.parent for p in sequence_root.glob("*/seed_*/canonical/canonical_manifest.json"))
             if (sequence_root / "canonical_manifest.json").is_file():
+                if paths:
+                    invalid.append({"sequence": sequence, "path": str(sequence_root),
+                                    "reason": "mixed flat and nested layout; fitting would ignore nested runs"})
+                    continue
                 paths.append(sequence_root)
             if not paths:
                 missing.append(sequence)
