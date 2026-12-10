@@ -5,6 +5,8 @@ on:
       - '.github/workflows/real-train-covariance-diagnostic.yml'
       - 'scripts/audit_real_train_covariance.py'
       - 'tests/test_audit_real_train_covariance.py'
+      - 'scripts/audit_causal_covariance_growth.py'
+      - 'tests/test_audit_causal_covariance_growth.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,10 +47,16 @@ jobs:
         run: |
           python -m scripts.audit_real_train_covariance --root collected --output covariance_diagnostic.json
           jq -e '.distinct_runs == 8 and .source_sequences == ["MH_02_easy","V1_01_easy"] and .training_authorized == false and .model_fitted == false and .threshold_selected == false and .horizons["2.0"].pooled.positive == 240 and .horizons["2.0"].pooled.negative == 8300' covariance_diagnostic.json
+      - name: Compare fixed causal covariance growth on identical observable windows
+        run: |
+          python -m scripts.audit_causal_covariance_growth --root collected --output covariance_growth_diagnostic.json
+          jq -e '.distinct_runs == 8 and .prefix_invariance_checked == true and .training_authorized == false and .model_fitted == false and .method_selection_authorized == false' covariance_growth_diagnostic.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: real-train-covariance-diagnostic
-          path: covariance_diagnostic.json
+          path: |
+            covariance_diagnostic.json
+            covariance_growth_diagnostic.json
           if-no-files-found: warn
           retention-days: 30
