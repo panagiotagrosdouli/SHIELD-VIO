@@ -1,0 +1,40 @@
+name: OpenVINS pre-injection paired audit
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/audit_preinjection_pair.py'
+      - 'tests/test_audit_preinjection_pair.py'
+      - '.github/workflows/openvins-preinjection-audit.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_audit_preinjection_pair.py
+      - name: Fetch recorded MH_01 clean/degraded V3 pair
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48432409785
+          name: shield-vio-openvins-euroc-mh01
+          path: source
+      - name: Audit matched timestamps before perturbation
+        run: |
+          python -m scripts.audit_preinjection_pair \
+            --clean source/canonical_v3 --degraded source/degraded/canonical_v3 \
+            --receipt source/degraded/degradation_receipt.json \
+            --output preinjection_audit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openvins-mh01-preinjection-audit
+          path: preinjection_audit.json
+          if-no-files-found: error
+          retention-days: 30
