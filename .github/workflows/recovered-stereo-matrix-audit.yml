@@ -1,6 +1,11 @@
 name: Recovered stereo matrix audit
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/audit_stereo_diversity_timing.py'
+      - 'configs/paper/stereo_diversity_plan.yaml'
   pull_request:
     paths:
       - '.github/workflows/recovered-stereo-matrix-audit.yml'
@@ -61,6 +66,8 @@ jobs:
         run: |
           python -m scripts.assemble_recovered_stereo_matrix --original original --recovered recovered --output collected --receipt assembly.json
           python -m scripts.check_stereo_matrix_preflight --root collected --output matrix_preflight.json
+      - name: Audit proposed timing against clean development references
+        run: python -m scripts.audit_stereo_diversity_timing --root collected --output diversity_timing.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -73,5 +80,6 @@ jobs:
             recovery_artifacts.json
             assembly.json
             matrix_preflight.json
+            diversity_timing.json
           if-no-files-found: warn
           retention-days: 30
