@@ -136,3 +136,29 @@ def test_partition_stereo_subset_handles_relative_root_and_absolute_members(
     assert right == absolute[2:]
     assert _files_sha256(root, left) == _files_sha256(root, members[:2])
     assert _partition_camera_subset(root, absolute[:2]) == (absolute[:2], [])
+
+
+def test_registered_stereo_fallback_hashes_are_present() -> None:
+    root = Path(__file__).parents[1]
+    registry = yaml.safe_load(
+        (root / "configs/paper/euroc_development_sources.yaml").read_text()
+    )
+    for entry in registry["sequences"].values():
+        digest = entry["fallback"]["expected_cam1_subset_sha256"]
+        assert len(digest) == 64
+        assert all(ch in "0123456789abcdef" for ch in digest)
+
+
+def test_cam1_checksum_verification_is_separate_and_fails_closed() -> None:
+    import pytest
+
+    from scripts.acquire_euroc_development import _cam1_checksum_status
+
+    digest = "a" * 64
+    assert _cam1_checksum_status(digest, digest, stereo=True) == "predeclared_verified"
+    assert _cam1_checksum_status(digest, None, stereo=True) == "observed_unfrozen"
+    assert _cam1_checksum_status(None, digest, stereo=False) is None
+    with pytest.raises(ValueError, match="cam1 subset checksum mismatch"):
+        _cam1_checksum_status("b" * 64, digest, stereo=True)
+    with pytest.raises(ValueError, match="missing cam1"):
+        _cam1_checksum_status(None, digest, stereo=True)
