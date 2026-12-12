@@ -20,8 +20,7 @@ SEQUENCES = ("MH_02_easy", "MH_03_medium", "V1_01_easy", "V1_02_medium",
 HORIZONS = (0.5, 1.0, 2.0, 3.0, 5.0)
 FEATURES = ("estimator.covariance_trace", "estimator.covariance_condition_number",
             "inertial.accel_norm_m_s2", "inertial.gyro_norm_rad_s",
-            "inertial.accel_bias_norm_m_s2", "inertial.gyro_bias_norm_rad_s",
-            "inertial.bias_change")
+            "inertial.accel_bias_norm_m_s2", "inertial.gyro_bias_norm_rad_s")
 SPLIT = Path("configs/paper/public_dataset_splits.yaml")
 
 
