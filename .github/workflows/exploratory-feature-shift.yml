@@ -1,0 +1,52 @@
+name: Exploratory feature shift and ablations
+on:
+  pull_request:
+    paths:
+      - 'scripts/audit_exploratory_feature_shift.py'
+      - 'tests/test_exploratory_feature_shift.py'
+      - '.github/workflows/exploratory-feature-shift.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - name: Verify pinned artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16605026556" | jq -e '.expired == false and .workflow_run.id == 48946489128 and .digest == "sha256:5d169dc6ac9567c4ff9e9e86b32c74471bc95174c6714248d3b0f815e1d3224d"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16604857057" | jq -e '.expired == false and .workflow_run.id == 48947189148 and .digest == "sha256:7279dcc6fbcd9d93e29f4cfe0e2a977384e0b4bae679cb3a4d6c9dea7282d2bf"'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48946489128
+          name: predictor-corpus-materialization
+          path: corpus
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48947189148
+          name: exploratory-risk-pilot
+          path: pilot
+      - run: python -m scripts.audit_exploratory_feature_shift --root corpus/canonical --receipt corpus/corpus_receipt.json --pilot pilot --output shift
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exploratory-feature-shift
+          path: shift/
+          if-no-files-found: warn
+          retention-days: 30
