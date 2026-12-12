@@ -1,0 +1,46 @@
+name: Exploratory reduced-signal risk pilot
+on:
+  pull_request:
+    paths:
+      - 'scripts/run_exploratory_risk_pilot.py'
+      - 'tests/test_exploratory_risk_pilot.py'
+      - '.github/workflows/exploratory-risk-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - name: Verify pinned successful corpus artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16605026556" | jq -e '.expired == false and .workflow_run.id == 48946489128 and .digest == "sha256:5d169dc6ac9567c4ff9e9e86b32c74471bc95174c6714248d3b0f815e1d3224d"'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48946489128
+          name: predictor-corpus-materialization
+          path: corpus
+      - name: Run fixed development-only pilot
+        run: python -m scripts.run_exploratory_risk_pilot --root corpus/canonical --receipt corpus/corpus_receipt.json --output pilot
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exploratory-risk-pilot
+          path: pilot/
+          if-no-files-found: warn
+          retention-days: 30
