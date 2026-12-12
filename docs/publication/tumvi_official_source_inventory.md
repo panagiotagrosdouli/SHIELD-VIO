@@ -1,0 +1,11 @@
+# TUM-VI official source inventory preflight
+
+Source: [TUM Computer Vision Group official dataset page](https://cvg.cit.tum.de/data/datasets/visual-inertial-dataset), accessed 2026-12-12. Publication: Schubert et al., IROS 2018, [arXiv:1804.06120](https://arxiv.org/abs/1804.06120).
+
+Candidate format: calibrated 512x512, 16-bit EuRoC/DSO export. The official page identifies 28 sequence IDs (6 room, 5 corridor, 6 magistrale, 8 outdoors, 3 slides), full-trajectory room ground truth, endpoint segments for the remaining families, published MD5 sidecars, and CC BY 4.0 data licensing. Camera rate 20 Hz and IMU rate 200 Hz. Exact archive filenames must be obtained from the live official index; no filenames are inferred. Archive integrity requires comparing the published checksum to downloaded archive bytes and recording SHA-256 separately.
+
+The official HTML overview was accessible but the two official archive index URLs were not retrievable through the browsing environment. This preflight attempts both official HTTPS index origins in GitHub Actions, checks the exact 28 identifiers and published checksums, and records the index and checksum sidecar hashes. It downloads metadata only, not archives or labels. Network failures or missing entries fail closed. No archive bytes, exact ground-truth intervals, camera calibration, replay or split assignment have been verified. This is not a frozen split registry. Before evaluation, validate archive bytes and extract approved development-only metadata/calibration/coverage; freeze the split and reconcile the full confirmatory protocol before accessing held-out content.
+
+Initial real workflow 48948394611 failed at both official origins with unexpected metadata redirects. The follow-up logs the destination without URL query/fragment, blocks unapproved redirects before following, and recognizes uncompressed TAR archives in addition to compressed formats. No origin is silently accepted and no checksum or archive filename is invented.
+
+Diagnostic run 48948513487 identified two exact HTTPS redirects: cdn3.vision.in.tum.de to cdn2.vision.in.tum.de, and vision.in.tum.de to cvg.cit.tum.de, both retaining /tumvi/exported/euroc/512_16/. The candidate explicitly registers these exact TUM-hosted origins; all other redirect targets remain blocked. This is observed redirect provenance, not archive verification.
