@@ -218,3 +218,44 @@ def test_multi_run_development_preserves_run_identity(tmp_path: Path) -> None:
             artifacts, split_path, dataset="euroc", estimator="internal_eskf",
             horizon_seconds=2.0,
         )
+
+
+def test_explicit_exploratory_scope_preserves_strict_default(tmp_path: Path) -> None:
+    split_path = tmp_path / "splits.yaml"
+    _write_split(split_path)
+    payload = yaml.safe_load(split_path.read_text())
+    payload["train"].insert(0, {"dataset": "euroc", "sequence": "unused_train"})
+    split_path.write_text(yaml.safe_dump(payload))
+    artifacts = tmp_path / "artifacts"
+    for sequence in ("train_seq", "cal_seq", "val_seq"):
+        _write_run(artifacts, sequence)
+    # A sealed test directory must not be accessed, even with an explicit scope.
+    (artifacts / "test_seq").mkdir()
+
+    kwargs = dict(dataset="euroc", estimator="internal_eskf", horizon_seconds=2.0)
+    with pytest.raises(ValueError, match="no canonical development runs for unused_train"):
+        load_development_runs(artifacts, split_path, **kwargs)
+    scope = ("train_seq", "cal_seq", "val_seq")
+    runs = load_development_runs(artifacts, split_path, expected_sequences=scope, **kwargs)
+    assert {role: tuple(run.sequence for run in rs) for role, rs in runs.items()} == {
+        "train": ("train_seq",),
+        "calibration": ("cal_seq",),
+        "validation": ("val_seq",),
+    }
+
+    for invalid in (
+        (),
+        scope + ("test_seq",),
+        scope + ("unknown",),
+        scope + ("train_seq",),
+        ("train_seq", "cal_seq"),
+    ):
+        with pytest.raises(ValueError, match="expected_sequences"):
+            load_development_runs(artifacts, split_path, expected_sequences=invalid, **kwargs)
+    with pytest.raises(ValueError, match="no canonical development runs for unused_train"):
+        load_development_runs(
+            artifacts, split_path, expected_sequences=scope + ("unused_train",), **kwargs
+        )
+    # The fitting entry point still uses the strict full development registry.
+    with pytest.raises(ValueError, match="no canonical development runs for unused_train"):
+        fit_development_bundle(artifacts, split_path, tmp_path / "bundle", logistic_iterations=100)

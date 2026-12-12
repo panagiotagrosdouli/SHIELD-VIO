@@ -261,17 +261,40 @@ def load_development_runs(
     dataset: str,
     estimator: str,
     horizon_seconds: float,
+    expected_sequences: tuple[str, ...] | None = None,
 ) -> dict[str, tuple[CanonicalPredictionRun, ...]]:
-    """Load all required development sequences, never test or shifted-test."""
+    """Load registered development runs, never test or shifted-test.
 
+    By default every registered development sequence is required. An explicit,
+    predeclared subset supports exploratory corpus integrity checks only; it
+    must contain registered development sequences in all three partitions.
+    """
     root = Path(artifacts_root)
     paper_split = load_paper_split(split_path)
+    selected = None
+    if expected_sequences is not None:
+        selected = set(expected_sequences)
+        registered = {
+            identity.sequence
+            for partition in DEVELOPMENT_SPLITS
+            for identity in _partition_identities(paper_split, partition, dataset)
+        }
+        if not selected or len(selected) != len(expected_sequences) or not selected <= registered:
+            raise ValueError("expected_sequences must be distinct registered development sequences")
+        for partition in DEVELOPMENT_SPLITS:
+            if not any(
+                identity.sequence in selected
+                for identity in _partition_identities(paper_split, partition, dataset)
+            ):
+                raise ValueError(f"expected_sequences must cover development partition {partition}")
     result: dict[str, tuple[CanonicalPredictionRun, ...]] = {}
     schema: tuple[str, ...] | None = None
     failure_hash: str | None = None
     for partition in DEVELOPMENT_SPLITS:
         runs: list[CanonicalPredictionRun] = []
         for identity in _partition_identities(paper_split, partition, dataset):
+            if selected is not None and identity.sequence not in selected:
+                continue
             sequence_root = root / identity.sequence
             if (sequence_root / "canonical_manifest.json").is_file():
                 paths = [sequence_root]

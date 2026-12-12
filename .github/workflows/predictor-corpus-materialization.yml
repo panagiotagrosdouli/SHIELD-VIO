@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/predictor-corpus-materialization.yml'
       - 'scripts/materialize_predictor_corpus.py'
+      - 'shield_vio/experiments/split_safe_development.py'
+      - 'tests/test_split_safe_development.py'
       - 'tests/test_materialize_predictor_corpus.py'
       - 'scripts/review_materialized_corpus.py'
       - 'tests/test_review_materialized_corpus.py'
@@ -71,23 +73,22 @@ jobs:
         run: |
           mkdir partial_baseline
           cp -a baseline/openvins-stereo-MH_02_easy partial_baseline/
-          python -m scripts.materialize_predictor_corpus --baseline partial_baseline --expanded partial --output canonical --receipt corpus_receipt.json --partial
-          jq -e '.distinct_runs == 4 and .partial_fixture == true and .training_authorized == false' corpus_receipt.json
+          python -m scripts.materialize_predictor_corpus --baseline partial_baseline --expanded partial --output partial_canonical --receipt partial_receipt.json --partial
+          jq -e '.distinct_runs == 4 and .partial_fixture == true and .training_authorized == false' partial_receipt.json
+          python -m scripts.review_materialized_corpus --root partial_canonical --receipt partial_receipt.json --output partial_review.json
+          jq -e '.partial_fixture == true and .distinct_runs == 4 and .minimum_review_checks_pass == false and .training_authorized == false' partial_review.json
       - name: Require completed successful matrix
-        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/48656955094" | jq -e --arg repo "$GITHUB_REPOSITORY" '.repository.full_name == $repo and .head_branch == "main" and .head_sha == "019f072aa4ad13d9c101cb122e422056cbb37beb" and .path == ".github/workflows/openvins-diversity-matrix.yml" and .status == "completed" and .conclusion == "success"'
       - uses: actions/download-artifact@v4
-        if: github.event_name != 'pull_request'
         with:
           github-token: ${{ github.token }}
           run-id: 48656955094
           pattern: openvins-stereo-*
           path: expanded
       - name: Materialize full corpus without fitting
-        if: github.event_name != 'pull_request'
         run: |
           python -m scripts.materialize_predictor_corpus --baseline baseline --expanded expanded --output canonical --receipt corpus_receipt.json
           jq -e '.distinct_runs == 54 and .complete_expected_corpus == true and .training_authorized == false' corpus_receipt.json
@@ -95,11 +96,7 @@ jobs:
         run: |
           python -m scripts.review_materialized_corpus --root canonical --receipt corpus_receipt.json --output final_corpus_review.json
           jq -e '.training_authorized == false and .baseline_selection_authorized == false and .test_partition_loaded == false and .confirmatory == false' final_corpus_review.json
-      - name: Verify partial review remains blocked
-        if: github.event_name == 'pull_request'
-        run: jq -e '.partial_fixture == true and .distinct_runs == 4 and .minimum_review_checks_pass == false' final_corpus_review.json
       - name: Verify complete review scope
-        if: github.event_name != 'pull_request'
         run: jq -e '.partial_fixture == false and .distinct_runs == 54' final_corpus_review.json
       - uses: actions/upload-artifact@v4
         if: always()
@@ -108,6 +105,8 @@ jobs:
           path: |
             corpus_receipt.json
             final_corpus_review.json
+            partial_receipt.json
+            partial_review.json
             canonical/
             assembly.json
             baseline_preflight.json
