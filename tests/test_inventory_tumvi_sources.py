@@ -38,3 +38,9 @@ def test_ignore_external_links():
     rows = parse_index(INDEXES[0], fixture_index() +
                        b'<a href="https://example.com/dataset-room1_512_16.tar.gz">foreign</a>')
     assert len(rows) == 28
+
+
+def test_uncompressed_tar_is_a_supported_archive_extension():
+    rows = parse_index(INDEXES[0], fixture_index().replace(b".tar.gz", b".tar"))
+    assert len(rows) == 28
+    assert all(r["archive_name"].endswith(".tar") for r in rows)

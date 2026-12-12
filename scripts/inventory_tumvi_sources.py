@@ -12,7 +12,7 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, build_opener
 
 OFFICIAL_PAGE = "https://cvg.cit.tum.de/data/datasets/visual-inertial-dataset"
 INDEXES = (
@@ -21,7 +21,7 @@ INDEXES = (
 )
 FAMILIES = {"room": 6, "corridor": 5, "magistrale": 6, "outdoors": 8, "slides": 3}
 EXPECTED = {f"{family}{i}": family for family, n in FAMILIES.items() for i in range(1, n + 1)}
-ARCHIVE = re.compile(r"\.(?:tar\.gz|tar\.xz|tgz|zip)$", re.I)
+ARCHIVE = re.compile(r"\.(?:tar\.gz|tar\.xz|tar|tgz|zip)$", re.I)
 MAX_METADATA_BYTES = 2 * 1024 * 1024
 
 
@@ -44,10 +44,18 @@ def permitted(url):
             and not p.query and not p.fragment)
 
 
+class MetadataRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not permitted(newurl) or ARCHIVE.search(urlsplit(newurl).path):
+            p = urlsplit(newurl)
+            raise ValueError(f"unapproved metadata redirect to {p.scheme}://{p.netloc}{p.path}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def fetch_metadata(url):
     if not permitted(url) or ARCHIVE.search(urlsplit(url).path):
         raise ValueError("only official index and metadata retrieval allowed")
-    with urlopen(url, timeout=30) as response:
+    with build_opener(MetadataRedirectHandler()).open(url, timeout=30) as response:
         if not permitted(response.geturl()) or ARCHIVE.search(urlsplit(response.geturl()).path):
             raise ValueError("unexpected metadata redirect")
         data = response.read(MAX_METADATA_BYTES + 1)
