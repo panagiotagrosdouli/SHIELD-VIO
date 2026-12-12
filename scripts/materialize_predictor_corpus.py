@@ -110,8 +110,10 @@ def prepare(baseline, expanded, output, *, partial=False):
         raise ValueError("unexpected canonical run count")
     if not partial:
         for h in HORIZONS:
-            runs = load_development_runs(output, SPLIT, dataset="euroc",
-                                        estimator="openvins", horizon_seconds=h)
+            runs = load_development_runs(
+                output, SPLIT, dataset="euroc", estimator="openvins",
+                horizon_seconds=h, expected_sequences=tuple(sequences),
+            )
             if set(runs) != {"train", "calibration", "validation"} or any(
                     len(rs) != 18 for rs in runs.values()):
                 raise ValueError("combined loader partition count mismatch")
