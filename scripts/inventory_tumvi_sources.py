@@ -16,6 +16,9 @@ from urllib.request import HTTPRedirectHandler, build_opener
 
 OFFICIAL_PAGE = "https://cvg.cit.tum.de/data/datasets/visual-inertial-dataset"
 INDEXES = (
+    # These first two hosts were observed as exact HTTPS redirects from the official origins.
+    "https://cdn2.vision.in.tum.de/tumvi/exported/euroc/512_16/",
+    "https://cvg.cit.tum.de/tumvi/exported/euroc/512_16/",
     "https://cdn3.vision.in.tum.de/tumvi/exported/euroc/512_16/",
     "https://vision.in.tum.de/tumvi/exported/euroc/512_16/",
 )
