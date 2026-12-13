@@ -1,0 +1,32 @@
+name: MH01 missing training stereo source preflight
+on:
+  pull_request:
+    paths:
+      - 'scripts/preflight_mh01_stereo_source.py'
+      - 'tests/test_preflight_mh01_stereo_source.py'
+      - '.github/workflows/mh01-stereo-source-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev,dataset]'
+      - run: pytest -q tests/test_preflight_mh01_stereo_source.py
+      - name: Verify pinned training bag and rebuild strictly paired sensor-only input
+        run: python -m scripts.preflight_mh01_stereo_source --work-dir data/mh01_preflight --output results/mh01_preflight
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mh01-stereo-source-preflight
+          path: results/mh01_preflight/*.json
+          if-no-files-found: warn
+          retention-days: 30
