@@ -22,6 +22,12 @@ REQUIRED = (
     "clean/canonical_v3/failure_events.csv",
 )
 MAX_MEMBER_BYTES = 100 * 1024 * 1024
+REPOSITORY = "panagiotagrosdouli/SHIELD-VIO"
+CLEAN_RUN_ID = 49150041847
+CLEAN_HEAD = "5f95fd5ecfccb71084fa20f631cbca88fa4283d1"
+CLEAN_BRANCH = "research/mh01-clean-timing-audit"
+CLEAN_WORKFLOW = ".github/workflows/mh01-clean-timing.yml"
+CLEAN_ATTEMPT = 1
 
 
 def digest(path):
@@ -30,6 +36,49 @@ def digest(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def verify_provenance(run, listing, artifact_id, expected_sha256):
+    """Match the exact successful clean replay and artifact before reading bytes."""
+    if (
+        run.get("id") != CLEAN_RUN_ID
+        or run.get("head_sha") != CLEAN_HEAD
+        or run.get("head_branch") != CLEAN_BRANCH
+        or run.get("path") != CLEAN_WORKFLOW
+        or run.get("event") != "pull_request"
+        or run.get("run_attempt") != CLEAN_ATTEMPT
+        or run.get("repository", {}).get("full_name") != REPOSITORY
+        or run.get("head_repository", {}).get("full_name") != REPOSITORY
+        or run.get("status") != "completed"
+        or run.get("conclusion") != "success"
+    ):
+        raise ValueError("pinned successful clean workflow required")
+    if not re.fullmatch(r"[a-f0-9]{64}", expected_sha256):
+        raise ValueError("invalid expected ZIP digest")
+    matches = [
+        a for a in listing.get("artifacts", [])
+        if a.get("name") == "mh01-clean-timing"
+    ]
+    if len(matches) != 1:
+        raise ValueError("exactly one clean timing artifact required")
+    artifact = matches[0]
+    linked = artifact.get("workflow_run") or {}
+    if (
+        artifact.get("id") != artifact_id
+        or artifact.get("expired") is not False
+        or artifact.get("digest") != "sha256:" + expected_sha256
+        or linked.get("id") != CLEAN_RUN_ID
+        or linked.get("head_sha") != CLEAN_HEAD
+        or linked.get("head_branch") != CLEAN_BRANCH
+        or linked.get("repository_id") != run.get("repository", {}).get("id")
+        or linked.get("head_repository_id") != run.get("head_repository", {}).get("id")
+        or not run.get("repository", {}).get("id")
+        or not run.get("head_repository", {}).get("id")
+    ):
+        raise ValueError("clean timing artifact provenance mismatch")
+    return {"run_id": CLEAN_RUN_ID, "run_attempt": CLEAN_ATTEMPT,
+            "head_sha": CLEAN_HEAD, "artifact_id": artifact_id,
+            "workflow_path": CLEAN_WORKFLOW, "zip_sha256": expected_sha256}
 
 
 def verified_extract(path, expected_sha256, root):
@@ -95,9 +144,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--zip", type=Path, required=True)
     parser.add_argument("--sha256", required=True)
+    parser.add_argument("--run-json", type=Path, required=True)
+    parser.add_argument("--artifacts-json", type=Path, required=True)
+    parser.add_argument("--artifact-id", type=int, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    args.output.write_text(json.dumps(verify(args.zip, args.sha256), indent=2) + "\n")
+    provenance = verify_provenance(
+        json.loads(args.run_json.read_text()), json.loads(args.artifacts_json.read_text()),
+        args.artifact_id, args.sha256,
+    )
+    result = verify(args.zip, args.sha256)
+    args.output.write_text(json.dumps({**result, "workflow_provenance": provenance}, indent=2) + "\n")
 
 
 if __name__ == "__main__":
