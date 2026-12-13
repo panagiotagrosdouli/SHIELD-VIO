@@ -1,0 +1,53 @@
+name: MH01 live extension artifact verification
+on:
+  workflow_run:
+    workflows: ["MH01 clean OpenVINS and shared timing audit"]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.id == 49150041847 && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == '5f95fd5ecfccb71084fa20f631cbca88fa4283d1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - name: Require pinned clean run and verify exact artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REPOSITORY" = panagiotagrosdouli/SHIELD-VIO
+          mkdir -p results/mh01_gate
+          cd results/mh01_gate
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49150041847" > run.json
+          jq -e '.status == "completed" and .conclusion == "success" and .run_attempt == 1 and .head_sha == "5f95fd5ecfccb71084fa20f631cbca88fa4283d1" and .path == ".github/workflows/mh01-clean-timing.yml"' run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49150041847/artifacts?per_page=100" > artifacts.json
+          jq -e '[.artifacts[] | select(.name == "mh01-clean-timing")] | length == 1' artifacts.json
+          artifact_id=$(jq -er '.artifacts[] | select(.name == "mh01-clean-timing" and .expired == false) | .id' artifacts.json)
+          digest=$(jq -er '.artifacts[] | select(.name == "mh01-clean-timing") | .digest | sub("^sha256:"; "")' artifacts.json)
+          [[ "$artifact_id" =~ ^[0-9]+$ && "$digest" =~ ^[0-9a-f]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > clean-timing.zip
+          echo "$digest  clean-timing.zip" | sha256sum -c -
+          cd ../..
+          python -m scripts.gate_mh01_extension --zip results/mh01_gate/clean-timing.zip \
+            --sha256 "$digest" --run-json results/mh01_gate/run.json \
+            --artifacts-json results/mh01_gate/artifacts.json --artifact-id "$artifact_id" \
+            --output results/mh01_gate/extension-plan.json
+          jq -e '.timing_integrity_pass == true and .replay_authorized == false and .training_authorized == false and .test_partition_loaded == false and .corpus_extended == false' results/mh01_gate/extension-plan.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mh01-verified-extension-gate
+          path: results/mh01_gate/*.json
+          if-no-files-found: warn
+          retention-days: 30
