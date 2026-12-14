@@ -1,0 +1,84 @@
+name: Native ROS 2 Jazzy package and live graph
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - package.xml
+      - CMakeLists.txt
+      - 'ros2_package/**'
+      - 'shield_vio/ros2/**'
+      - 'scripts/run_live_vio_mission.sh'
+      - '.github/workflows/ros2-native-package.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ws/src/SHIELD-VIO
+          persist-credentials: false
+      - name: Install native package dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-colcon-common-extensions ros-jazzy-ament-cmake-python ros-jazzy-rtabmap-ros ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-rviz2 python3-opencv python3-numpy python3-yaml python3-pil python3-tk python3-matplotlib libegl-mesa0 libgl1-mesa-dri
+      - name: Build and verify installed package outside source checkout
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          cd ws
+          colcon build --packages-select shield_vio
+          source install/setup.bash
+          mkdir -p "$GITHUB_WORKSPACE/native-evidence"
+          cd /tmp
+          ros2 pkg prefix shield_vio | tee "$GITHUB_WORKSPACE/native-evidence/prefix.txt"
+          ros2 pkg executables shield_vio | tee "$GITHUB_WORKSPACE/native-evidence/executables.txt"
+          grep -q 'shield_vio mission_nav2' "$GITHUB_WORKSPACE/native-evidence/executables.txt"
+          ros2 launch shield_vio simulation.launch.py --show-args
+          ros2 launch shield_vio stereo_slam.launch.py --show-args
+          ros2 run shield_vio mission_nav2 --help
+          ros2 run shield_vio mission_visualization --help
+      - name: Launch installed simulator and inspect actual ROS graph
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source "$GITHUB_WORKSPACE/ws/install/setup.bash"
+          export ROS_DOMAIN_ID=83 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          out="$GITHUB_WORKSPACE/native-evidence"
+          cd /tmp
+          ros2 launch shield_vio simulation.launch.py gui:=false condition:=clean output:="$out/session" >"$out/launch.log" 2>&1 &
+          runner=$!
+          cleanup() {
+            kill -INT "$runner" 2>/dev/null || true
+            for _ in $(seq 1 50); do
+              kill -0 "$runner" 2>/dev/null || break
+              sleep .5
+            done
+            kill -TERM "$runner" 2>/dev/null || true
+            wait "$runner" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=false
+          for _ in $(seq 1 90); do
+            kill -0 "$runner" 2>/dev/null || break
+            ros2 node list --no-daemon >"$out/nodes.txt" 2>&1 || true
+            if grep -qx /shield_slam/rtabmap "$out/nodes.txt" && grep -qx /mission_nav2 "$out/nodes.txt"; then
+              ready=true; break
+            fi
+            sleep 1
+          done
+          ros2 topic list --no-daemon -t >"$out/topics.txt"
+          test "$ready" = true
+          grep -q /mission/odom "$out/topics.txt"
+          grep -q /mission/scan "$out/topics.txt"
+          echo "Native package and live ROS graph observed; navigation not asserted."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-ros2-package-evidence
+          path: native-evidence/
+          if-no-files-found: warn

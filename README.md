@@ -311,3 +311,20 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Contributions should preserve causal fea
 ## License
 
 Released under the MIT License.
+
+
+### Native ROS 2 Jazzy launch
+On Ubuntu 24.04, clone into a colcon workspace's `src/` directory, install
+simulation dependencies with `bash src/SHIELD-VIO/scripts/install_live_simulation.sh stereo`,
+then from the workspace root:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-select shield_vio
+source install/setup.bash
+ros2 launch shield_vio simulation.launch.py
+```
+
+This opens real Gazebo, RViz2 and the SHIELD panel, using the stereo frontend
+by default. See [ROS 2 documentation](shield_vio/ros2/README.md) for the
+optional OpenVINS workspace, headless missions and evidence limitations.

@@ -8,7 +8,8 @@ mode="${1:-stereo}"
 sudo apt-get update
 sudo apt-get install -y ros-jazzy-ros-base ros-jazzy-rviz2 ros-jazzy-rtabmap-ros \
   ros-jazzy-nav2-bringup ros-jazzy-navigation2 ros-jazzy-ros-gz \
-  python3-opencv python3-numpy python3-yaml python3-pil python3-tk git
+  python3-opencv python3-numpy python3-yaml python3-pil python3-tk python3-matplotlib git \
+  ros-jazzy-ament-cmake-python python3-colcon-common-extensions python3-rosdep
 if [[ "$mode" == stereo ]]; then exit 0; fi
 sudo apt-get install -y python3-rosdep python3-colcon-common-extensions
 source /opt/ros/jazzy/setup.bash
