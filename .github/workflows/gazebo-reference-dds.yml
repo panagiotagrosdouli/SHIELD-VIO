@@ -1,0 +1,56 @@
+name: Gazebo measured reference ROS2 DDS visualization
+on:
+  pull_request:
+    paths:
+      - 'shield_vio/ros2/reference_path.py'
+      - 'scripts/publish_gazebo_reference_path.py'
+      - 'scripts/verify_gazebo_reference_dds.py'
+      - 'tests/test_gazebo_reference_path.py'
+      - 'assets/rviz/gazebo_reference.rviz'
+      - '.github/workflows/gazebo-reference-dds.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  dds:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl unzip python3-pytest ros-jazzy-rclpy ros-jazzy-nav-msgs
+      - name: Fetch pinned Gazebo archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --location -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16729633391/zip" -o source.zip
+          echo "392f04a1d58785bd56f4e58b30c2c325abbc971a932baa1ddf26c7547f2bf21b  source.zip" | sha256sum -c -
+          unzip -q source.zip -d source
+      - run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          export PYTHONPATH="$PWD:$PYTHONPATH"
+          export ROS_DOMAIN_ID=75
+          export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          /usr/bin/python3 -m pytest -q tests/test_gazebo_reference_path.py
+          /usr/bin/python3 -m scripts.publish_gazebo_reference_path --capture source/capture > publisher.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          /usr/bin/python3 -m scripts.verify_gazebo_reference_dds --capture source/capture 2>&1 | tee dds.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gazebo-reference-dds
+          path: |
+            publisher.log
+            dds.log
+          if-no-files-found: warn
