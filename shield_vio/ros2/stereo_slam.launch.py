@@ -45,7 +45,6 @@ def setup(context):
         "approx_sync_max_interval": 0.015,
         "topic_queue_size": 30,
         "sync_queue_size": 60,
-        "qos": qos,
         "qos_camera_info": qos,
         "wait_for_transform": 0.2,
     }
@@ -55,7 +54,7 @@ def setup(context):
             package="rtabmap_odom", executable="stereo_odometry",
             namespace="shield_slam", name="stereo_odometry", output="screen",
             parameters=[common, {
-                "odom_frame_id": value("odom_frame"),
+                "odom_frame_id": value("odom_frame"), "qos": qos,
                 "publish_tf": True,
                 "wait_imu_to_init": False,
             }], remappings=remaps,
@@ -68,13 +67,13 @@ def setup(context):
             "subscribe_rgb": False, "subscribe_odom_info": False,
             "subscribe_odom": True, "odom_frame_id": "",
             "map_frame_id": value("map_frame"), "publish_tf": True,
-            "database_path": str(database), "qos_odom": qos,
+            "database_path": str(database), "qos_odom": qos, "qos_image": qos,
             "Rtabmap/ImagesAlreadyRectified": "true",
             "Mem/IncrementalMemory": "true" if mode == "mapping" else "false",
             "Mem/InitWMWithAllNodes": "false" if mode == "mapping" else "true",
             "Reg/Strategy": "0", "Reg/Force3DoF": "false",
             "RGBD/OptimizeFromGraphEnd": "false",
-            "Grid/FromDepth": "true", "Grid/3D": "true",
+            "Grid/Sensor": "1", "Grid/3D": "true",
         }], remappings=remaps,
     ))
     if flag("viz"):

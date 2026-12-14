@@ -96,6 +96,24 @@ online_map_pose is an online estimate, not the final optimized trajectory.
 Keep the database and raw logs. Replay pacing is reconstructed, not original
 arrival timing. IMU is deliberately not consumed in this baseline.
 
+### Matched offline accuracy evaluation
+
+After capture, run (only on designated development data):
+
+```bash
+python -m scripts.evaluate_ros2_slam --sequence data/euroc/MH_02_easy --evidence results/slam/mh02 --output results/slam/mh02/accuracy.json
+```
+
+This evaluator compares the raw local odometry and the last optimized graph on
+exactly shared camera-source nanoseconds, using independent EuRoC ground truth
+only offline. Ground-truth interpolation refuses brackets above 20 ms. Reports
+metric rigid alignment without scale, positional ATE, source coverage and
+1 s relative displacement error (50 ms interval tolerance). The latter is a
+position-only metric, not full SE(3) relative pose error. Missing graph
+timestamps are reported, not reconstructed. Evaluation assumes both inputs
+represent the same calibrated body origin; external VIO runs require verification
+of that contract first.
+
 ### OpenVINS integration contract
 
 Start OpenVINS independently with its original raw stereo/IMU calibration;

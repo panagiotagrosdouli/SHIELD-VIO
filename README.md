@@ -264,6 +264,15 @@ The planner enumerates the 42 registered sequence–episode combinations without
 
 For external replay, see the [original OpenVINS smoke workflow](.github/workflows/openvins-real-euroc.yml), [stereo development replay](.github/workflows/openvins-stereo-development.yml), [bounded diversity pilot](.github/workflows/openvins-diversity-pilot.yml), and [read-only recovered matrix audit](.github/workflows/recovered-stereo-matrix-audit.yml). For detailed implementation status and remaining work, see [MASTER_PROGRESS.md](MASTER_PROGRESS.md).
 
+## Optional ROS 2 stereo SLAM (experimental)
+
+The [ROS 2 research interface](shield_vio/ros2/README.md#real-stereo-slam-extension-rtab-map-experimental)
+includes a separate RTAB-Map stereo SLAM launch, calibrated EuRoC ROS 2 replay,
+graph/loop evidence recording and matched offline metric evaluation. External
+VIO odometry is supported through a documented interface. This extension has
+not yet established real-data SLAM accuracy, live OpenVINS integration or
+physical safety; the frozen VIO failure-prediction protocol is unchanged.
+
 ## Limitations and next steps
 
 - Diagnose and resolve internal estimator divergence on designated development data.
