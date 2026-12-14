@@ -1,0 +1,43 @@
+name: ROS2 Jazzy robot command gate DDS smoke
+on:
+  pull_request:
+    paths:
+      - 'shield_vio/ros2/**'
+      - 'scripts/ros2_gate_smoke.py'
+      - 'tests/test_ros2_command_gate.py'
+      - '.github/workflows/ros2-robot-gate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dds:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-numpy ros-jazzy-rclpy ros-jazzy-geometry-msgs ros-jazzy-std-srvs
+      - run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          export ROS_DOMAIN_ID=71
+          export PYTHONPATH="$PWD:$PYTHONPATH"
+          export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          /usr/bin/python3 -c "import rclpy, numpy"
+          /usr/bin/python3 -m shield_vio.ros2.robot_gate_node > gate.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          /usr/bin/python3 -m scripts.ros2_gate_smoke 2>&1 | tee smoke.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ros2-gate-dds-smoke
+          path: |
+            gate.log
+            smoke.log
+          if-no-files-found: warn

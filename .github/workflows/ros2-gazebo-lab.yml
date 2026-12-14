@@ -1,0 +1,51 @@
+name: ROS2 Gazebo Harmonic wheel dynamics smoke
+on:
+  pull_request:
+    paths:
+      - 'shield_vio/ros2/**'
+      - 'assets/simulation/shield_lab_robot.sdf'
+      - 'scripts/ros2_gazebo_smoke.py'
+      - '.github/workflows/ros2-gazebo-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gazebo:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-numpy ros-jazzy-rclpy ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge ros-jazzy-nav-msgs ros-jazzy-std-srvs
+      - run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          export PYTHONPATH="$PWD:$PYTHONPATH"
+          export ROS_DOMAIN_ID=72
+          export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          export GZ_PARTITION=shield_lab_ci
+          gz sim -s -r assets/simulation/shield_lab_robot.sdf > gazebo.log 2>&1 &
+          gzpid=$!
+          ros2 run ros_gz_bridge parameter_bridge '/shield_lab/gz_cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist' '/shield_lab/odom@nav_msgs/msg/Odometry[gz.msgs.Odometry' > bridge.log 2>&1 &
+          bridgepid=$!
+          /usr/bin/python3 -m shield_vio.ros2.robot_gate_node > gate.log 2>&1 &
+          gatepid=$!
+          trap 'kill "$gzpid" "$bridgepid" "$gatepid" 2>/dev/null || true' EXIT
+          /usr/bin/python3 -m scripts.ros2_gazebo_smoke 2>&1 | tee smoke.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gazebo-robot-smoke
+          path: |
+            gazebo.log
+            bridge.log
+            gate.log
+            smoke.log
+            gazebo_summary.json
+            gazebo_trace.csv
+          if-no-files-found: warn
