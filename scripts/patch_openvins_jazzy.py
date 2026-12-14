@@ -10,6 +10,10 @@ REPLACEMENTS = {
     "tf2/transform_datatypes.h": "tf2/transform_datatypes.hpp",
     "tf2_ros/transform_broadcaster.h": "tf2_ros/transform_broadcaster.hpp",
     "cv_bridge/cv_bridge.h": "cv_bridge/cv_bridge.hpp",
+    "image_transport/image_transport.h": "image_transport/image_transport.hpp",
+    "message_filters/subscriber.h": "message_filters/subscriber.hpp",
+    "message_filters/sync_policies/approximate_time.h": "message_filters/sync_policies/approximate_time.hpp",
+    "message_filters/time_synchronizer.h": "message_filters/time_synchronizer.hpp",
 }
 FILES = ("ov_msckf/src/ros/ROS2Visualizer.h", "ov_msckf/src/ros/ROSVisualizerHelper.h")
 
@@ -32,7 +36,8 @@ def patch(repo):
         path = repo / filename
         source = git("show", f"HEAD:{filename}")
         target = expected(source)
-        if path.read_text() not in (source, target):
+        # A previous SHIELD checkout may carry only a subset of these exact migrations.
+        if expected(path.read_text()) != target:
             raise ValueError("unexpected edits: " + filename)
         path.write_text(target)
     print(git("diff", "HEAD", "--", *FILES))

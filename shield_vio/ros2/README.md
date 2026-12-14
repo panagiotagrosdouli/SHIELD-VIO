@@ -283,3 +283,14 @@ applied commands, >=0.5 m independently observed simulator displacement and
 >=3 mapped graph nodes. It records individual window screenshots. Ground
 truth remains offline-only. This smoke uses stereo odometry and does not
 establish OpenVINS accuracy, loop closure or protection efficacy.
+
+### Additional observed failures
+The latest OpenVINS build (49260469093) reached the image_transport header,
+which is now .hpp on Jazzy. The compatibility script also normalizes the
+message_filters includes verified in the Jazzy upstream tree. The registered
+EuRoC converter preserves OpenVINS's radtan spelling, which is equivalent to
+ASL radial-tangential. Both spellings now pass the same rectification test;
+other distortion models remain rejected. The separate moving Gazebo artifact
+16737044049 contains six mapped graph nodes and 1,018 cloud points, but only
+five source-matched accuracy samples and later failed registrations. Do not
+claim accuracy or a verified loop from this result.

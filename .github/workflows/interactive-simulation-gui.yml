@@ -78,7 +78,7 @@ jobs:
                 xdotool windowraise "$id"
                 sleep 1
                 case "$app" in "Gazebo Sim") file=gazebo;; RViz) file=rviz;; *) file=panel;; esac
-                import -window "$id" "$out/$file.png"
+                import -window "$id" "$out/$file.png" || true
               fi
             done
             status=0

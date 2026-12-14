@@ -22,11 +22,14 @@ def calibration(root):
         raise ValueError("stereo resolutions differ")
     matrices, distortion, body = [], [], []
     for c in cameras:
-        if c["camera_model"] != "pinhole" or c["distortion_model"] != "radial-tangential":
+        if c["camera_model"] != "pinhole" or c["distortion_model"] not in ("radial-tangential", "radtan"):
             raise ValueError("only EuRoC pinhole/radtan calibration is supported")
         fx, fy, cx, cy = c["intrinsics"]
         matrices.append(np.array([[fx, 0., cx], [0., fy, cy], [0., 0., 1.]]))
-        distortion.append(np.asarray(c["distortion_coefficients"], dtype=float))
+        d = np.asarray(c["distortion_coefficients"], dtype=float)
+        if d.shape != (4,) or not np.isfinite(d).all():
+            raise ValueError("expected four finite radtan coefficients")
+        distortion.append(d)
         t = np.asarray(c["T_BS"]["data"], dtype=float).reshape(4, 4)
         if (not np.isfinite(t).all() or not np.allclose(t[3], [0, 0, 0, 1])
                 or not np.allclose(t[:3, :3].T @ t[:3, :3], np.eye(3), atol=1e-5)
