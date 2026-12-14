@@ -37,18 +37,22 @@ printf "%s\n" "$frontend" > "$out/frontend.txt"
   --template "$(ros2 pkg prefix nav2_bringup)/share/nav2_bringup/params/nav2_params.yaml" --output "$out/nav2.yaml"
 dpkg-query -W 'ros-jazzy-rtabmap*' 'ros-jazzy-nav2*' > "$out/versions.txt"
 pids=()
-start() { local name="$1"; shift; "$@" > "$out/$name.log" 2>&1 & pids+=("$!"); }
+start() { local name="$1"; shift; setsid "$@" > "$out/$name.log" 2>&1 & pids+=("$!"); }
 stop() {
   local pid="$1"
-  kill -INT "$pid" 2>/dev/null || true
+  kill -INT -- "-$pid" 2>/dev/null || true
   for _ in $(seq 1 30); do
-    if ! kill -0 "$pid" 2>/dev/null; then break; fi
+    if ! kill -0 -- "-$pid" 2>/dev/null; then break; fi
     sleep .2
   done
-  kill -TERM "$pid" 2>/dev/null || true
+  kill -TERM -- "-$pid" 2>/dev/null || true
+  sleep .2
+  kill -KILL -- "-$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
 }
 cleanup() {
+  if [[ -n "${nav2:-}" ]]; then stop "$nav2"; fi
+  if [[ -n "${supervisor:-}" ]]; then stop "$supervisor"; fi
   for ((i=${#pids[@]}-1;i>=0;i--)); do stop "${pids[i]}"; done
   ros2 daemon stop >/dev/null 2>&1 || true
 }
@@ -72,7 +76,9 @@ if [[ "$frontend" == openvins ]]; then
 fi
 start stereo_bridge /usr/bin/python3 -m shield_vio.ros2.gazebo_stereo_bridge --world "$out/world.sdf" --imu-origin
 start faults /usr/bin/python3 -m shield_vio.ros2.mission_fault_relay --condition "$condition" --output "$out/faults.csv"
-start supervisor /usr/bin/python3 -m shield_vio.ros2.mission_supervisor --mode "$mode" --output "$out/commands.csv"
+supervisor_args=()
+if [[ "$interactive" == true ]]; then supervisor_args=(--operator-controls); fi
+start supervisor /usr/bin/python3 -m shield_vio.ros2.mission_supervisor --mode "$mode" --output "$out/commands.csv" "${supervisor_args[@]}"
 supervisor=${pids[-1]}
 start evidence /usr/bin/python3 -m shield_vio.ros2.slam_evidence --output "$out/slam" --odom-topic /mission/odom --grid-topic /map --min-nodes 3 --duration "$([[ "$interactive" == true ]] && echo 28800 || echo 1800)"
 evidence=${pids[-1]}
@@ -98,8 +104,18 @@ if [[ "$interactive" == true ]]; then
   gazebo=${pids[-1]}
   start rviz ros2 run rviz2 rviz2 -d "$PWD/assets/simulation/live_mission.rviz" --ros-args -p use_sim_time:=true
   start panel /usr/bin/python3 -m shield_vio.ros2.mission_panel --condition "$condition" --mode "$mode" --frontend "$frontend"
-  /usr/bin/python3 -m shield_vio.ros2.mission_nav2 --interactive --output "$out/mission.json"
-  exit $?
+  start mission /usr/bin/python3 -m shield_vio.ros2.mission_nav2 --interactive --output "$out/mission.json"
+  mission=${pids[-1]}
+  # Closing either GUI or readiness process ends the interactive session.
+  while true; do
+    for pid in "${pids[@]}"; do
+      if ! kill -0 "$pid" 2>/dev/null; then
+        wait "$pid" || exit $?
+        exit 0
+      fi
+    done
+    sleep 1
+  done
 fi
 start gazebo gz sim -v 3 -s -r --headless-rendering "$out/world.sdf"
 gazebo=${pids[-1]}

@@ -26,6 +26,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--mode", choices=("shield", "baseline"), required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--operator-controls", action="store_true")
     args = p.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     stream = args.output.open("w", newline="")
@@ -46,7 +47,8 @@ def main():
         nonlocal manual_hold
         manual_hold = msg.data
 
-    node.create_subscription(Bool, "/mission/operator_hold", hold, 10)
+    if args.operator_controls:
+        node.create_subscription(Bool, "/mission/operator_hold", hold, 10)
     last_sim_time = -1
     last_clock_wall = time.monotonic()
     seen = {}
