@@ -294,3 +294,12 @@ other distortion models remain rejected. The separate moving Gazebo artifact
 16737044049 contains six mapped graph nodes and 1,018 cloud points, but only
 five source-matched accuracy samples and later failed registrations. Do not
 claim accuracy or a verified loop from this result.
+
+### Visible ROS 2 simulation and recording
+RViz now renders the SDF chassis, wheels, estimated heading and supervisor
+state on /mission/robot_visual (MarkerArray). It uses estimated base_link TF,
+never Gazebo truth, and is visualization-only. The robot's actual physical
+motion remains in Gazebo. The desktop recording workflow uses Xvfb, Openbox
+and FFmpeg to capture the real ROS 2 applications side by side, including
+startup and one requested Nav2 goal. Video is diagnostic if readiness or
+motion fails; see navigation_evidence.json before interpreting it.
