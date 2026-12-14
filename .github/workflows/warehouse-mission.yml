@@ -1,0 +1,35 @@
+name: Warehouse drone matched closed-loop simulation
+on:
+  pull_request:
+    paths:
+      - 'shield_vio/simulation/warehouse_mission.py'
+      - 'scripts/run_warehouse_mission.py'
+      - 'tests/test_warehouse_mission.py'
+      - 'assets/simulation/warehouse_replay.html'
+      - '.github/workflows/warehouse-mission.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_warehouse_mission.py
+      - run: python -m scripts.run_warehouse_mission --output results/warehouse
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: warehouse-drone-mission
+          path: results/warehouse/
+          if-no-files-found: warn
+          retention-days: 30
