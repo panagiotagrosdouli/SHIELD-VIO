@@ -303,3 +303,11 @@ motion remains in Gazebo. The desktop recording workflow uses Xvfb, Openbox
 and FFmpeg to capture the real ROS 2 applications side by side, including
 startup and one requested Nav2 goal. Video is diagnostic if readiness or
 motion fails; see navigation_evidence.json before interpreting it.
+
+### Lifecycle readiness probe
+Run 49262083874 showed all managed Nav2 nodes becoming active in the actual
+Nav2 log, but the client-side manager Trigger probe did not become ready.
+The mission now checks the lifecycle GetState service of each navigation-critical
+node directly, with bounded pending requests and fresh ACTIVE responses.
+This retains the requirement of active navigation, map, TF, clock, and a real
+completed goal. The recorded video can still be diagnostic on failure.

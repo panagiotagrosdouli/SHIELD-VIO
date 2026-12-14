@@ -17,7 +17,8 @@ def main():
     from rclpy.time import Time
     from rclpy.parameter import Parameter
     from std_msgs.msg import UInt64, String
-    from std_srvs.srv import Trigger
+    from lifecycle_msgs.srv import GetState
+    from lifecycle_msgs.msg import State
     from rclpy.executors import ExternalShutdownException
     from tf2_ros import Buffer, TransformListener, TransformException
 
@@ -36,10 +37,12 @@ def main():
     buffer = Buffer()
     listener = TransformListener(buffer, node)  # noqa: F841
     client = ActionClient(node, NavigateToPose, "/navigate_to_pose")
-    lifecycle = node.create_client(Trigger, "/lifecycle_manager_navigation/is_active")
-    lifecycle_future = None
-    lifecycle_checked_at = -float("inf")
-    lifecycle_active = False
+    lifecycle_names = ("controller_server", "planner_server", "bt_navigator",
+                       "behavior_server", "velocity_smoother", "collision_monitor")
+    lifecycle = {name: node.create_client(GetState, f"/{name}/get_state")
+                 for name in lifecycle_names}
+    pending, checked, lifecycle_states = {}, {}, {}
+    last_request = {}
     start_pub = node.create_publisher(UInt64, "/mission/start_ns", 10)
     map_ready = False
     last_readiness = {}
@@ -72,19 +75,33 @@ def main():
     origin = None
 
     def ready():
-        nonlocal origin, lifecycle_future, lifecycle_active, lifecycle_checked_at
+        nonlocal origin
         wall = time.monotonic()
-        if lifecycle_future is not None and lifecycle_future.done():
-            response = lifecycle_future.result()
-            lifecycle_active = bool(response and response.success)
-            lifecycle_checked_at = wall
-            lifecycle_future = None
-        if lifecycle_future is None and wall-lifecycle_checked_at > .5 and lifecycle.service_is_ready():
-            lifecycle_future = lifecycle.call_async(Trigger.Request())
-        active_fresh = lifecycle_active and wall-lifecycle_checked_at < 2.
+        for name, service in lifecycle.items():
+            future = pending.get(name)
+            if future is not None and future.done():
+                try:
+                    response = future.result()
+                    lifecycle_states[name] = response.current_state.id
+                    checked[name] = wall
+                except Exception as exc:
+                    node.get_logger().warn(f"Lifecycle probe {name}: {exc}")
+                pending.pop(name, None)
+            elif future is not None and wall-last_request[name] > 4.:
+                service.remove_pending_request(future)
+                future.cancel()
+                pending.pop(name, None)
+            if name not in pending and wall-last_request.get(name, -float("inf")) > .7 and service.service_is_ready():
+                pending[name] = service.call_async(GetState.Request())
+                last_request[name] = wall
+        active_fresh = all(lifecycle_states.get(name) == State.PRIMARY_STATE_ACTIVE
+                           and wall-checked.get(name, -float("inf")) < 8.
+                           for name in lifecycle_names)
         last_readiness.update(map_ready=map_ready, action_server=client.server_is_ready(),
                               clock_ns=now(), fault_relay=start_pub.get_subscription_count(), tf=False,
-                              lifecycle_active=active_fresh)
+                              lifecycle_active=active_fresh,
+                              lifecycle_states=lifecycle_states.copy(),
+                              lifecycle_services={n: c.service_is_ready() for n, c in lifecycle.items()})
         if not (map_ready and active_fresh and last_readiness["action_server"] and now() > 0
                 and last_readiness["fault_relay"] > 0):
             return False

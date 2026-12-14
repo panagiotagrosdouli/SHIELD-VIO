@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/ros2-visible-simulation.yml'
       - 'shield_vio/ros2/mission_visualization.py'
+      - 'shield_vio/ros2/mission_nav2.py'
+      - 'scripts/record_visible_simulation.sh'
 permissions:
   contents: read
 jobs:
