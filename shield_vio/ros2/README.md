@@ -311,3 +311,14 @@ The mission now checks the lifecycle GetState service of each navigation-critica
 node directly, with bounded pending requests and fresh ACTIVE responses.
 This retains the requirement of active navigation, map, TF, clock, and a real
 completed goal. The recorded video can still be diagnostic on failure.
+
+### Recorded diagnostic desktop
+Run 49262797168 produced a valid 200 s MP4 (artifact 16739391570) showing
+Gazebo, RViz2 with estimated robot marker and SHIELD panel, 1,795 synchronized
+stereo pairs and initial occupancy (19,869 observed cells). Nav2 logs show
+managed nodes active, but the readiness client timed out before sending a
+goal. The runner exited and the recorder printed a secondary kill error.
+The recorder now checks process existence quietly, reports the exit code,
+preserves a screenshot while windows exist, and writes recording_status.json.
+TF diagnostics are evaluated independently of the lifecycle gate. A valid
+video does not turn a failed navigation gate into success.

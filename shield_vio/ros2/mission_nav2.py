@@ -102,15 +102,14 @@ def main():
                               lifecycle_active=active_fresh,
                               lifecycle_states=lifecycle_states.copy(),
                               lifecycle_services={n: c.service_is_ready() for n, c in lifecycle.items()})
-        if not (map_ready and active_fresh and last_readiness["action_server"] and now() > 0
-                and last_readiness["fault_relay"] > 0):
-            return False
+        # Diagnose TF independently; a false lifecycle probe must not hide a valid transform.
         try:
             origin = buffer.lookup_transform("map", "base_link", Time()).transform
-        except TransformException:
-            return False
-        last_readiness["tf"] = True
-        return True
+            last_readiness["tf"] = True
+        except TransformException as exc:
+            last_readiness["tf_error"] = str(exc)
+        return bool(map_ready and active_fresh and last_readiness["action_server"]
+                    and now() > 0 and last_readiness["fault_relay"] > 0 and last_readiness["tf"])
 
     try:
         if not spin_until(ready, time.monotonic()+180):

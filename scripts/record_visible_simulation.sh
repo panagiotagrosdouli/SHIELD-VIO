@@ -25,11 +25,21 @@ arrange() {
   xdotool windowsize "$id" "$w" "$h" windowmove "$id" "$x" "$y" windowraise "$id"
 }
 ready=false
+runner_status=0
+captured=false
 for _ in $(seq 1 200); do
-  kill -0 "$runner" || break
+  if ! kill -0 "$runner" 2>/dev/null; then
+    wait "$runner" || runner_status=$?
+    echo "Simulation runner exited before readiness (status=$runner_status)" >&2
+    break
+  fi
   arrange "Gazebo Sim" 0 30 970 1000 || true
   arrange "RViz" 975 30 935 690 || true
   arrange "SHIELD-VIO | Live simulator" 1150 740 600 325 || true
+  if [[ "$captured" == false ]] && xdotool search --onlyvisible --name "Gazebo Sim" >/dev/null 2>&1 && xdotool search --onlyvisible --name "RViz" >/dev/null 2>&1 && xdotool search --onlyvisible --name "SHIELD-VIO | Live simulator" >/dev/null 2>&1; then
+    sleep 2
+    if import -window root "$out/desktop.png"; then captured=true; fi
+  fi
   if [[ -s "$out/session/mission.json" ]] && /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(not (d.get("mission_started") and d.get("last_readiness",{}).get("lifecycle_active")))' "$out/session/mission.json"; then
     ready=true
     # Keep several seconds of visible, initialized desktop before the action.
@@ -38,7 +48,9 @@ for _ in $(seq 1 200); do
   fi
   sleep 1
 done
-import -window root "$out/desktop.png" || true
+if [[ "$ready" == true ]]; then
+  import -window root "$out/desktop.png" || true
+fi
 status=1
 if [[ "$ready" == true ]]; then
   status=0
@@ -50,5 +62,9 @@ trap - EXIT
 ffprobe -v error -show_entries format=duration,size -of json "$out/ros2-simulation.mp4" >"$out/video_metadata.json"
 if [[ "$ready" == true ]]; then
   /usr/bin/python3 -m scripts.verify_gui_motion --root "$out" || status=1
+else
+  echo "Navigation readiness not reached; recorded video is diagnostic." >&2
+  if [[ -f "$out/session/mission.json" ]]; then cat "$out/session/mission.json"; fi
 fi
+printf '{"ready":%s,"runner_exit_before_readiness":%s,"navigation_gate_exit":%s,"diagnostic_only":%s}\n' "$ready" "$runner_status" "$status" "$([[ "$status" == 0 ]] && echo false || echo true)" > "$out/recording_status.json"
 exit "$status"
