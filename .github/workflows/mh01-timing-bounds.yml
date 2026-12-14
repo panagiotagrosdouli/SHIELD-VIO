@@ -1,0 +1,37 @@
+name: MH01 archived timing feasibility bounds
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/mh01-timing-bounds.yml'
+      - 'scripts/audit_mh01_timing_bounds.py'
+      - 'tests/test_audit_mh01_timing_bounds.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_audit_mh01_timing_bounds.py
+      - name: Fetch immutable failed-run artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16695867220/zip" > data/repeatability.zip
+          echo "cec30393f0cda389daa6369b8a19d179b1866dc5305c4901807ee29e80321c4b  data/repeatability.zip" | sha256sum -c -
+      - run: python -m scripts.audit_mh01_timing_bounds --zip data/repeatability.zip --output results/mh01_timing_bounds.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mh01-timing-feasibility-bounds
+          path: results/mh01_timing_bounds.json
