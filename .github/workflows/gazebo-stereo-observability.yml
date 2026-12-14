@@ -1,0 +1,44 @@
+name: Gazebo archived stereo observability audit
+on:
+  pull_request:
+    paths:
+      - 'scripts/audit_gazebo_stereo_observability.py'
+      - 'tests/test_gazebo_stereo_observability.py'
+      - '.github/workflows/gazebo-stereo-observability.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_gazebo_stereo_observability.py
+      - name: Fetch immutable original and supported-chassis captures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16729633391/zip" > original.zip
+          echo "392f04a1d58785bd56f4e58b30c2c325abbc971a932baa1ddf26c7547f2bf21b  original.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16731793283/zip" > candidate.zip
+          echo "78ae1bafda7c81a7602b3f004b8e0b3f79fcd2e518725e0017e5c3b502394d45  candidate.zip" | sha256sum -c -
+          unzip -q original.zip -d original
+          unzip -q candidate.zip -d candidate
+          jq -e '.candidate_physics_gate_passed == true' candidate/chassis_audit.json
+      - run: python -m scripts.audit_gazebo_stereo_observability --original original --candidate candidate --output results/stereo_audit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gazebo-stereo-observability
+          path: results/stereo_audit/
+          if-no-files-found: warn
+          retention-days: 30
