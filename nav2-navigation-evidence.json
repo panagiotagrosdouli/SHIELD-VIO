@@ -1,0 +1,16 @@
+{
+  "checks": {
+    "lifecycle_active": true,
+    "goal_completed": false,
+    "truth_displacement_at_least_half_meter": false,
+    "observed_applied_motion": false,
+    "map_has_multiple_nodes": false
+  },
+  "truth_displacement_m": 0.0,
+  "truth_samples": 3001,
+  "moving_command_samples": 0,
+  "graph_nodes": 2,
+  "passed": false,
+  "confirmatory": false,
+  "note": "Stereo-only navigation smoke, not a loop-closure or VIO accuracy benchmark."
+}
