@@ -182,3 +182,42 @@ short motion profile does not guarantee a loop; this mapping smoke requires
 geometry and at least three graph nodes, not a loop. A repeat-visit mission,
 external OpenVINS, Nav2 and risk-aware autonomous control remain separate
 gates. Do not interpret simulator commands as physical safety validation.
+
+## Live visual–inertial autonomous mission (experimental)
+
+The [matched mission workflow](../../.github/workflows/live-vio-nav2-mission.yml)
+builds the pinned upstream OpenVINS revision on ROS 2 Jazzy, then runs the real
+subscriber against live Gazebo Harmonic sensor messages. It is not a bag replay.
+The adapter preserves OpenVINS odometry stamps, twist and covariance and
+renames global/imu to odom/base_link (IMU-origin frame). RTAB-Map performs
+visual pose-graph SLAM with a lidar-derived 2D navigation grid; Nav2 uses that
+grid and live scan, not ground truth or a prebuilt map. A larger textured
+enclosure and a joint-controlled collision obstacle supply a repeatable scene.
+
+Four independent restarts are specified: clean/fault × baseline/shield.
+Each arm requests eight Nav2 goals (two circuits); the fault schedule starts
+at the mission clock, blacking both cameras at 25–30 s and adding 0.12 rad/s
+gyro-z bias at 55–65 s. The obstacle target alternates every 12 s.
+The simulator-only supervisor is sole velocity publisher to the Gazebo bridge.
+Both arms retain the same independent lidar/command watchdog and speed caps.
+SHIELD mode additionally gates graph images on observed quality/covariance,
+slows or holds commands, and resumes only after fresh observations and dwell;
+Nav2 retries failed goals. No injection schedule or truth enters the supervisor.
+This is a heuristic policy, not the frozen calibrated predictor. It neither
+edits loop-closure constraints nor guarantees relocalization; automatic
+hold/resume/replan and RTAB-Map's normal place recognition are provided.
+
+The evaluator stores truth separately and applies a fixed initial rigid
+alignment to IMU-origin odometry, reports observation coverage, command
+exposure above 0.5 m error, completion, reported loops, and fault counts.
+A protection difference is suppressed unless both arms finish with >=90%
+supported time and (fault arms) observed injections. No collision or
+generalization claim follows. One seed per arm is exploratory.
+Run locally only with disconnected drives and no physical drivers, after
+building the pinned OpenVINS ROS2 workspace:
+```bash
+bash scripts/run_live_vio_mission.sh fault shield results/mission-fault-shield /path/to/openvins_ws
+```
+For the full comparison use GitHub Actions. Failures are retained; do not
+interpret merged source as verified execution. Thresholds, rig intrinsics and
+startup observability need independent runtime validation.

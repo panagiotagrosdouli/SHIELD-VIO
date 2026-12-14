@@ -1,0 +1,150 @@
+"""Exploratory paired mission metrics: independent truth, common guard, no model fitting."""
+import argparse
+import csv
+import json
+from pathlib import Path
+
+import numpy as np
+
+
+def rows(p):
+    with p.open() as f:
+        return list(csv.DictReader(f))
+
+
+def rotation(q):
+    x,y,z,w=q
+    if not np.isfinite(q).all() or abs(np.linalg.norm(q)-1)>1e-3:
+        raise ValueError("invalid pose quaternion")
+    return np.array([[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],
+                     [2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],
+                     [2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]])
+
+
+def poses(data, truth=False):
+    stamps=[]; positions=[]; rotations=[]
+    for row in data:
+        t=int(row["timestamp_ns"])
+        p=np.array([float(row[k]) for k in ("x","y","z")])
+        r=rotation(np.array([float(row[k]) for k in ("qx","qy","qz","qw")]))
+        if stamps and t<=stamps[-1]:
+            raise ValueError("nonmonotonic poses")
+        if not np.isfinite(p).all():
+            raise ValueError("nonfinite position")
+        stamps.append(t)
+        positions.append(p+r@np.array([0.,0.,.12]) if truth else p)
+        rotations.append(r)
+    return np.asarray(stamps,dtype=np.int64),np.asarray(positions),np.asarray(rotations)
+
+
+def nearest(t, query, max_ns=100_000_000):
+    if not len(t):
+        return None
+    j=int(np.searchsorted(t,query))
+    i=min((max(0,j-1),min(j,len(t)-1)),key=lambda k:abs(int(t[k])-query))
+    return i if abs(int(t[i])-query)<=max_ns else None
+
+
+def evaluate(root):
+    m=json.loads((root/"mission.json").read_text())
+    out={"mission_started":m["mission_started"],"completed_goals":m["completed_goals"],
+         "goal_count":m["goal_count"],"mission_complete":m["mission_complete"],
+         "confirmatory":False}
+    if not m["mission_started"] or "end_ns" not in m:
+        return out | {"observability":"mission_not_started"}
+    start,end=m["start_ns"],m["end_ns"]
+    ot,op,orr=poses(rows(root/"slam/odom.csv"))
+    tt,tp,tr=poses(rows(root/"evaluation_only/truth.csv"),truth=True)
+    if not len(ot) or not len(tt):
+        return out | {"observability":"missing_pose"}
+    oi,ti=nearest(ot,start),nearest(tt,start)
+    if oi is None or ti is None:
+        return out | {"observability":"missing_initial_anchor"}
+    # One initial orientation and translation alignment, no future-data fit or rescale.
+    align=tr[ti]@orr[oi].T
+    origin=tp[ti]-align@op[oi]
+    series={}
+    for row in rows(root/"commands.csv"):
+        t=int(row["sim_ns"])
+        if start<=t<=end:
+            series[t]=row
+    times=sorted(series)
+    supported=unsafe=motion=unknown=held=0.
+    squared=[]
+    for t,next_t in zip(times,times[1:]):
+        dt=(next_t-t)/1e9
+        if dt>.25:
+            unknown+=dt
+            continue
+        row=series[t]
+        moving=abs(float(row["applied_v"]))>.01 or abs(float(row["applied_w"]))>.02
+        motion+=dt*moving
+        held+=dt*(row["state"] in ("HOLD_RELOCALIZE","RECOVERY_DWELL"))
+        i,j=nearest(ot,t),nearest(tt,t)
+        if i is None or j is None:
+            unknown+=dt
+            continue
+        e=float(np.linalg.norm(align@op[i]+origin-tp[j]))
+        squared.append(e*e)
+        supported+=dt
+        unsafe+=dt*(moving and e>.5)
+    fault_rows=rows(root/"faults.csv")
+    graph=json.loads((root/"slam/summary.json").read_text())
+    total=(end-start)/1e9
+    return out | {"observability":"observed" if supported else "no_shared_support",
+                  "mission_sim_seconds":total,"supported_seconds":supported,
+                  "unobserved_seconds":max(0.,total-supported),"motion_command_seconds":motion,
+                  "held_seconds":held,"observed_unsafe_motion_seconds":unsafe,
+                  "unsafe_error_threshold_m":.5,"initial_aligned_odom_rmse_m":
+                  float(np.sqrt(np.mean(squared))) if squared else None,
+                  "faulted_camera_messages":sum(x["applied_fault"]=="camera_blackout" for x in fault_rows),
+                  "faulted_imu_messages":sum(x["applied_fault"]=="gyro_bias" for x in fault_rows),
+                  "reported_loop_pairs":graph["reported_unique_loop_pairs"],
+                  "graph_nodes":graph["graph_nodes"],"mapping_observed":graph["mapping_observed"],
+                  "truth_is_evaluation_only":True,"risk_is_calibrated_probability":False}
+
+
+def compare(cases):
+    pairs={}
+    for condition in ("clean","fault"):
+        a,b=cases.get(condition+"_baseline"),cases.get(condition+"_shield")
+        if not a or not b:
+            continue
+        matched=(a.get("mission_complete") and b.get("mission_complete") and
+                 all(x.get("observability")=="observed" and
+                     x.get("supported_seconds",0)>=.9*x.get("mission_sim_seconds",1) for x in (a,b)))
+        if condition=="fault":
+            matched=matched and all(x.get("faulted_camera_messages",0)>0 and
+                                    x.get("faulted_imu_messages",0)>0 for x in (a,b))
+        pairs[condition]={"matched_completion_and_observability":bool(matched),
+                          "unsafe_motion_difference_shield_minus_baseline_s":
+                          (b["observed_unsafe_motion_seconds"]-a["observed_unsafe_motion_seconds"]
+                           if matched else None)}
+    return {"cases":cases,"paired_comparison":pairs,"confirmatory":False,
+            "note":"One seed per arm; no superiority claim. Commanded motion is not collision measurement."}
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--root",type=Path,required=True)
+    a=p.parse_args()
+    cases={}
+    for condition in ("clean","fault"):
+        for mode in ("baseline","shield"):
+            name=condition+"_"+mode
+            try:
+                cases[name]=evaluate(a.root/name)
+            except (OSError,ValueError,KeyError) as exc:
+                cases[name]={"observability":"evaluation_failed","error":str(exc)}
+    report=compare(cases)
+    (a.root/"comparison.json").write_text(json.dumps(report,indent=2)+"\n")
+    print(json.dumps(report,indent=2))
+    if (not all(x.get("mission_complete") and x.get("mapping_observed") for x in cases.values())
+            or not all(x["matched_completion_and_observability"] for x in report["paired_comparison"].values())
+            or not all(cases.get("clean_"+mode, {}).get("reported_loop_pairs",0)>0
+                       for mode in ("baseline","shield"))):
+        raise SystemExit(1)
+
+
+if __name__=="__main__":
+    main()

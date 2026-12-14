@@ -9,13 +9,14 @@ import time
 from pathlib import Path
 
 
-def summarize(refs, loops, graph_ids, cloud_points, min_nodes=10):
+def summarize(refs, loops, graph_ids, cloud_points, min_nodes=10, grid_cells=0):
     return {
         "graph_nodes": len(graph_ids),
         "processed_nodes": len(refs),
         "reported_unique_loop_pairs": len(loops),
         "max_cloud_points": cloud_points,
-        "mapping_observed": len(graph_ids) >= min_nodes and cloud_points > 0,
+        "max_observed_grid_cells": grid_cells,
+        "mapping_observed": len(graph_ids) >= min_nodes and (cloud_points > 0 or grid_cells > 0),
         "loop_closure_reported": bool(loops),
         "confirmatory": False,
         "accuracy_validated": False,
@@ -26,9 +27,9 @@ def summarize(refs, loops, graph_ids, cloud_points, min_nodes=10):
 def main():
     import rclpy
     from geometry_msgs.msg import PoseWithCovarianceStamped
-    from nav_msgs.msg import Odometry
+    from nav_msgs.msg import Odometry, OccupancyGrid
     from rclpy.executors import ExternalShutdownException
-    from rclpy.qos import QoSProfile, ReliabilityPolicy
+    from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
     from rtabmap_msgs.msg import Info, MapGraph
     from sensor_msgs.msg import PointCloud2
 
@@ -38,6 +39,7 @@ def main():
     parser.add_argument("--odom-topic", default="/shield_slam/odom")
     parser.add_argument("--min-nodes", type=int, default=10)
     parser.add_argument("--require-loop", action="store_true")
+    parser.add_argument("--grid-topic", default="")
     args = parser.parse_args()
     if not math.isfinite(args.duration) or args.duration <= 0 or args.min_nodes < 2:
         parser.error("positive duration and min-nodes >=2 required")
@@ -47,6 +49,7 @@ def main():
     qos = QoSProfile(depth=100, reliability=ReliabilityPolicy.BEST_EFFORT)
     refs, loops, graph_ids = set(), set(), set()
     cloud_points = 0
+    grid_cells = 0
     stamps = {}
     last_graph = {}
     rows = []
@@ -82,6 +85,10 @@ def main():
         if msg.data:
             cloud_points = max(cloud_points, msg.width * msg.height)
 
+    def grid(msg):
+        nonlocal grid_cells
+        grid_cells = max(grid_cells, sum(0 <= x <= 100 for x in msg.data))
+
     def trajectory(msg, key):
         p = pose_values(msg.pose.pose)
         t = ns(msg)
@@ -95,6 +102,9 @@ def main():
     node.create_subscription(Odometry, args.odom_topic, lambda m: trajectory(m, "odom"), qos)
     node.create_subscription(PoseWithCovarianceStamped, "/shield_slam/localization_pose",
                              lambda m: trajectory(m, "online_map_pose"), qos)
+    if args.grid_topic:
+        node.create_subscription(OccupancyGrid, args.grid_topic, grid,
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     handles = []
     columns = ["timestamp_ns", "x", "y", "z", "qx", "qy", "qz", "qw", "frame_id"]
     try:
@@ -120,7 +130,7 @@ def main():
             writer.writerow(["node_id", *columns[:-1]])
             for i, p in sorted(last_graph.items()):
                 writer.writerow([i, stamps.get(i, ""), *p])
-        report = summarize(refs, loops, graph_ids, cloud_points, args.min_nodes)
+        report = summarize(refs, loops, graph_ids, cloud_points, args.min_nodes, grid_cells)
         report["graph_nodes_with_source_stamp"] = len(graph_ids.intersection(stamps))
         report["passed"] = report["mapping_observed"] and (
             not args.require_loop or report["loop_closure_reported"])

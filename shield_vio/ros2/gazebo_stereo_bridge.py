@@ -46,8 +46,13 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--world", type=Path, required=True)
+    parser.add_argument("--imu-origin", action="store_true", help="base_link at base/IMU link origin")
     args = parser.parse_args()
     poses, baseline = rig_from_world(args.world)
+    if args.imu_origin:
+        link = ET.parse(args.world).getroot().find("world/model[@name='shield_lab_robot']/link[@name='base']")
+        offset = np.fromstring(link.findtext("pose"), sep=" ")[:3]
+        poses = [p - offset for p in poses]
     rclpy.init()
     node = rclpy.create_node("shield_gazebo_stereo_bridge")
     tf = StaticTransformBroadcaster(node)
