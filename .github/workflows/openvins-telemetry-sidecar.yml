@@ -1,0 +1,56 @@
+name: OpenVINS causal telemetry sidecar
+on:
+  pull_request:
+    paths:
+      - 'shield_vio/health/openvins_telemetry.py'
+      - 'scripts/build_openvins_telemetry_sidecar.py'
+      - 'tests/test_openvins_telemetry_features.py'
+      - '.github/workflows/openvins-telemetry-sidecar.yml'
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Artifact ID from successful pinned telemetry run
+        required: true
+      artifact_sha256:
+        description: Reviewed archive SHA256 without prefix
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_openvins_telemetry_features.py
+      - name: Verify and retrieve reviewed immutable source
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          DIGEST: ${{ inputs.artifact_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49239598821" | jq -e '.conclusion == "success" and .head_sha == "afdfa013545b9acfd38d24c8eb8a3a365b3d76ed"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" | jq -e --arg digest "sha256:$DIGEST" '.expired == false and .name == "openvins-serial-telemetry-audit" and .workflow_run.id == 49239598821 and .digest == $digest'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > source.zip
+          echo "$DIGEST  source.zip" | sha256sum -c -
+          unzip -q source.zip -d source
+      - if: github.event_name == 'workflow_dispatch'
+        run: python -m scripts.build_openvins_telemetry_sidecar --root source --output sidecar
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && always()
+        with:
+          name: openvins-telemetry-feature-sidecar
+          path: sidecar/
+          if-no-files-found: warn
+          retention-days: 30
