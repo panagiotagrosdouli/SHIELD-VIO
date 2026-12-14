@@ -1,0 +1,62 @@
+name: Gazebo moving robot stereo IMU capture
+on:
+  pull_request:
+    paths:
+      - 'scripts/build_gazebo_moving_world.py'
+      - 'scripts/capture_gazebo_moving_vio.py'
+      - 'shield_vio/ros2/moving_capture.py'
+      - 'tests/test_gazebo_moving_capture.py'
+      - '.github/workflows/gazebo-moving-vio.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-numpy python3-pil ros-jazzy-rclpy ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge ros-jazzy-sensor-msgs ros-jazzy-tf2-msgs libegl-mesa0 libgl1-mesa-dri
+      - run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          export PYTHONPATH="$PWD:$PYTHONPATH"
+          export ROS_DOMAIN_ID=74
+          export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          export GZ_PARTITION=shield_moving_ci
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export EGL_PLATFORM=surfaceless
+          /usr/bin/python3 -m scripts.build_gazebo_moving_world --output generated/sensor_lab.sdf
+          DISPLAY= gz sim -v 3 -s -r --headless-rendering generated/sensor_lab.sdf > gazebo.log 2>&1 &
+          gzpid=$!
+          ros2 run ros_gz_bridge parameter_bridge \
+            '/shield_lab/left/image@sensor_msgs/msg/Image[gz.msgs.Image' \
+            '/shield_lab/right/image@sensor_msgs/msg/Image[gz.msgs.Image' \
+            '/shield_lab/left/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo' \
+            '/shield_lab/right/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo' \
+            '/shield_lab/imu@sensor_msgs/msg/Imu[gz.msgs.IMU' \
+            '/model/shield_lab_robot/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V' \
+            '/shield_lab/gz_cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist' > bridge.log 2>&1 &
+          bridgepid=$!
+          trap 'kill "$gzpid" "$bridgepid" 2>/dev/null || true' EXIT
+          /usr/bin/python3 -m scripts.capture_gazebo_moving_vio --output capture 2>&1 | tee capture.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gazebo-moving-vio-capture
+          path: |
+            generated/
+            capture/
+            gazebo.log
+            bridge.log
+            capture.log
+          if-no-files-found: warn
+          retention-days: 30
