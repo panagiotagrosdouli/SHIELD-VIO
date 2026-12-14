@@ -17,20 +17,29 @@ def main():
     from rclpy.time import Time
     from rclpy.parameter import Parameter
     from std_msgs.msg import UInt64, String
+    from std_srvs.srv import Trigger
+    from rclpy.executors import ExternalShutdownException
     from tf2_ros import Buffer, TransformListener, TransformException
 
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--deadline", type=float, default=240.)
     p.add_argument("--interactive", action="store_true", help="announce readiness, never send goals")
+    p.add_argument("--smoke", action="store_true", help="one short goal in an existing interactive session")
     args = p.parse_args()
+    if args.smoke and args.interactive:
+        p.error("--smoke and --interactive are mutually exclusive")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     rclpy.init()
-    node = rclpy.create_node("mission_nav2", parameter_overrides=[
+    node = rclpy.create_node("mission_nav2_smoke" if args.smoke else "mission_nav2", parameter_overrides=[
         Parameter("use_sim_time", value=True)])
     buffer = Buffer()
     listener = TransformListener(buffer, node)  # noqa: F841
     client = ActionClient(node, NavigateToPose, "/navigate_to_pose")
+    lifecycle = node.create_client(Trigger, "/lifecycle_manager_navigation/is_active")
+    lifecycle_future = None
+    lifecycle_checked_at = -float("inf")
+    lifecycle_active = False
     start_pub = node.create_publisher(UInt64, "/mission/start_ns", 10)
     map_ready = False
     last_readiness = {}
@@ -47,7 +56,7 @@ def main():
     node.create_subscription(OccupancyGrid, "/map", grid,
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     node.create_subscription(String, "/mission/supervisor_state", supervisor, 10)
-    result = {"interactive": args.interactive, "goal_count": 0 if args.interactive else 8, "goals": [], "mission_started": False, "confirmatory": False}
+    result = {"interactive": args.interactive, "goal_count": 0 if args.interactive else (1 if args.smoke else 8), "goals": [], "mission_started": False, "confirmatory": False}
     active = None
 
     def now():
@@ -63,10 +72,20 @@ def main():
     origin = None
 
     def ready():
-        nonlocal origin
+        nonlocal origin, lifecycle_future, lifecycle_active, lifecycle_checked_at
+        wall = time.monotonic()
+        if lifecycle_future is not None and lifecycle_future.done():
+            response = lifecycle_future.result()
+            lifecycle_active = bool(response and response.success)
+            lifecycle_checked_at = wall
+            lifecycle_future = None
+        if lifecycle_future is None and wall-lifecycle_checked_at > .5 and lifecycle.service_is_ready():
+            lifecycle_future = lifecycle.call_async(Trigger.Request())
+        active_fresh = lifecycle_active and wall-lifecycle_checked_at < 2.
         last_readiness.update(map_ready=map_ready, action_server=client.server_is_ready(),
-                              clock_ns=now(), fault_relay=start_pub.get_subscription_count(), tf=False)
-        if not (map_ready and last_readiness["action_server"] and now() > 0
+                              clock_ns=now(), fault_relay=start_pub.get_subscription_count(), tf=False,
+                              lifecycle_active=active_fresh)
+        if not (map_ready and active_fresh and last_readiness["action_server"] and now() > 0
                 and last_readiness["fault_relay"] > 0):
             return False
         try:
@@ -84,8 +103,10 @@ def main():
         x0, y0 = origin.translation.x, origin.translation.y
         c, s = math.cos(yaw), math.sin(yaw)
         start = now()
-        result.update(mission_started=True, start_ns=start, map_origin=[x0,y0,yaw])
-        start_pub.publish(UInt64(data=start))
+        result.update(mission_started=True, start_ns=start, map_origin=[x0,y0,yaw],
+                      last_readiness=last_readiness.copy(), smoke=args.smoke)
+        if not args.smoke:
+            start_pub.publish(UInt64(data=start))
         if args.interactive:
             result["ready_ns"] = start
             args.output.write_text(json.dumps(result, indent=2)+"\n")
@@ -100,7 +121,7 @@ def main():
         sim_end = start + int(args.deadline*1e9)
         wall_end = time.monotonic()+900
         # Two circuits including explicit revisits. Goals are not simulator truth.
-        goals = [(1.4,0.,0.), (1.4,1.2,math.pi/2), (0.,1.2,math.pi), (0.,0.,-math.pi/2)]*2
+        goals = [(1., 0., 0.)] if args.smoke else [(1.4,0.,0.), (1.4,1.2,math.pi/2), (0.,1.2,math.pi), (0.,0.,-math.pi/2)]*2
         for index, (x, y, angle) in enumerate(goals):
             record = {"index": index, "attempts": [], "succeeded": False}
             result["goals"].append(record)
@@ -147,7 +168,7 @@ def main():
             if not record["succeeded"]:
                 break
         result["end_ns"] = now()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         if not args.interactive:
             result["error"] = "interrupted"
     except Exception as exc:
@@ -166,7 +187,7 @@ def main():
         print(json.dumps(result,indent=2),flush=True)
         node.destroy_node()
         rclpy.try_shutdown()
-    if not result["mission_started"] or "error" in result:
+    if not result["mission_started"] or "error" in result or (args.smoke and not result["mission_complete"]):
         raise SystemExit(1)
 
 

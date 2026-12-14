@@ -5,6 +5,7 @@ on:
       - 'assets/simulation/live_mission.rviz'
       - 'scripts/run_live_vio_mission.sh'
       - 'shield_vio/ros2/mission_*'
+      - 'scripts/verify_gui_motion.py'
       - '.github/workflows/interactive-simulation-gui.yml'
   workflow_dispatch:
 permissions:
@@ -23,11 +24,11 @@ jobs:
           persist-credentials: false
       - run: |
           apt-get update
-          apt-get install -y --no-install-recommends git python3-opencv python3-numpy python3-yaml python3-pil python3-tk python3-pytest ros-jazzy-rviz2 ros-jazzy-rtabmap-ros ros-jazzy-nav2-bringup ros-jazzy-navigation2 ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge libegl-mesa0 libgl1-mesa-dri xvfb xauth x11-utils imagemagick
+          apt-get install -y --no-install-recommends git python3-opencv python3-numpy python3-yaml python3-pil python3-tk python3-pytest ros-jazzy-rviz2 ros-jazzy-rtabmap-ros ros-jazzy-nav2-bringup ros-jazzy-navigation2 ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge libegl-mesa0 libgl1-mesa-dri xvfb xauth x11-utils imagemagick xdotool
       - run: |
           bash -n scripts/run_live_vio_mission.sh scripts/install_live_simulation.sh
-          /usr/bin/python3 -m pytest -q tests/test_interactive_policy.py
-      - name: Capture actual desktop windows and require live readiness
+          /usr/bin/python3 -m pytest -q tests/test_interactive_policy.py tests/test_gui_motion.py
+      - name: Capture actual desktop, require active Nav2 and execute a real goal
         run: |
           mkdir -p results/gui
           export LIBGL_ALWAYS_SOFTWARE=1 QT_X11_NO_MITSHM=1
@@ -65,6 +66,28 @@ jobs:
             grep -F "SHIELD-VIO | Live simulator" "$out/window-tree.txt"
             test -s "$out/desktop.png"
             test "$ready" = true
+            source /opt/ros/jazzy/setup.bash
+            export ROS_DOMAIN_ID=83 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST PYTHONPATH="$PWD:$PYTHONPATH"
+            timeout --signal=TERM --kill-after=10s 240s /usr/bin/python3 -m shield_vio.ros2.mission_nav2 --smoke --deadline 60 --output "$out/navigation_smoke.json" > "$out/navigation_smoke.log" 2>&1 &
+            goal_pid=$!
+            sleep 3
+            # Capture individual windows, not a desktop with overlapping windows.
+            for app in "Gazebo Sim" "RViz" "SHIELD-VIO | Live simulator"; do
+              id=$(xdotool search --onlyvisible --name "$app" | tail -1 || true)
+              if [[ -n "$id" ]]; then
+                xdotool windowraise "$id"
+                sleep 1
+                case "$app" in "Gazebo Sim") file=gazebo;; RViz) file=rviz;; *) file=panel;; esac
+                import -window "$id" "$out/$file.png"
+              fi
+            done
+            status=0
+            wait "$goal_pid" || status=$?
+            import -window root "$out/desktop-after-goal.png" || true
+            cleanup
+            trap - EXIT
+            /usr/bin/python3 -m scripts.verify_gui_motion --root "$out"
+            exit "$status"
           '
       - uses: actions/upload-artifact@v4
         if: always()

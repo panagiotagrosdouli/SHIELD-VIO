@@ -271,3 +271,15 @@ SIGTERM handling in the evidence recorder. Shutdown has a deadline; forced
 termination is reported as failure, not success. The database integrity and
 existing mapping/loop criteria remain required. This is a lifecycle repair,
 not a claim that the current runs have completed or that their maps are valid.
+
+### GUI readiness versus verified motion
+Run 49260469129 produced a real RViz occupancy map with 19,870 observed cells,
+124 synchronized stereo pairs and one retained graph node. The desktop and
+Nav2 action server appeared, but no goal was executed; the lifecycle manager
+was interrupted during activation. This is initial map/GUI evidence only.
+The next GUI gate queries the Nav2 lifecycle manager's is_active service,
+sends one 1 m goal using estimated map TF, and checks its action result,
+applied commands, >=0.5 m independently observed simulator displacement and
+>=3 mapped graph nodes. It records individual window screenshots. Ground
+truth remains offline-only. This smoke uses stereo odometry and does not
+establish OpenVINS accuracy, loop closure or protection efficacy.
