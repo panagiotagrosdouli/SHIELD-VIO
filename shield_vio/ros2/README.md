@@ -139,6 +139,16 @@ upstream delete-database flag. Relocalization is not an automatic recovery
 or permission to move. The default names are map, odom and base_link;
 do not run another publisher for those transforms in parallel.
 
+### Automated real-data run
+
+The workflow [ros2-real-stereo-slam.yml](../../.github/workflows/ros2-real-stereo-slam.yml)
+runs the registered MH_02_easy development source on ROS 2 Jazzy, records actual
+RTAB-Map outputs, requires a reported loop and a nonempty mapped cloud, checks
+SQLite integrity and evaluates shared source timestamps. Logs and database are
+retained as artifacts even if the run fails. A successful run would still be a
+single exploratory development result, not confirmation of generalization or
+physical safety.
+
 ### Evidence and next gates
 
 * Keep the development/held-out split frozen. Do not fit risk models on

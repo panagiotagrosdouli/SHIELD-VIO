@@ -27,6 +27,7 @@ def main():
     import rclpy
     from geometry_msgs.msg import PoseWithCovarianceStamped
     from nav_msgs.msg import Odometry
+    from rclpy.executors import ExternalShutdownException
     from rclpy.qos import QoSProfile, ReliabilityPolicy
     from rtabmap_msgs.msg import Info, MapGraph
     from sensor_msgs.msg import PointCloud2
@@ -105,7 +106,7 @@ def main():
         until = time.monotonic() + args.duration
         while rclpy.ok() and time.monotonic() < until:
             rclpy.spin_once(node, timeout_sec=0.2)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         for h in handles:
