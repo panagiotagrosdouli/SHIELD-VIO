@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHIELD-VIO warehouse mission replay</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui;background:#101827;color:#e5edf7;margin:0;padding:24px}main{max-width:1100px;margin:auto}h1{font-size:clamp(22px,4vw,36px);margin:0}p{color:#a7bacd;line-height:1.55}.controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:20px 0}button,select{background:#243449;color:white;border:1px solid #53677d;border-radius:8px;padding:10px;font:inherit}input{flex:1;min-width:120px;accent-color:#5eead4}.panel{background:#182538;border:1px solid #354760;border-radius:14px;padding:16px;margin:12px 0}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.legend{display:flex;gap:20px;flex-wrap:wrap}svg{width:100%;display:block}b{color:#fff}.base{color:#fb923c}.shield{color:#5eead4}small{color:#a7bacd} 
+</style><main><h1>SHIELD-VIO / warehouse flight</h1><p>Matched fixed-altitude drone simulation · GPS denied · two policies, identical disturbance seed. Synthetic localization proxy, not OpenVINS or a physical flight.</p>
+<div class="controls"><label>Scenario <select id="scenario"><option>visual_dropout</option><option>biased_visual</option><option>clean</option></select></label><label>Seed <select id="seed"></select></label><button id="play">Play</button><input id="time" type="range" min="0" max="40" step=".05" value="0"><b id="clock"></b></div>
+<div class="panel"><div class="legend"><span class="base">● No shield</span><span class="shield">● SHIELD-VIO</span><span>Dashed paths: estimated position</span></div><svg id="map" viewBox="0 0 980 260" role="img" aria-label="Warehouse overhead trajectories"></svg></div>
+<div class="stats"><div class="panel base" id="baseline"></div><div class="panel shield" id="shield"></div></div><div class="panel"><b>Risk proxy and visual quality</b><svg id="chart" viewBox="0 0 980 220"></svg><small>Solid: risk proxy; dashed: visual quality. Gray band: injected fault interval (if applicable).</small></div>
+<p>Collision is a conservative swept clearance bound. Mission success is measured on simulated physical position. The risk proxy is not a calibrated probability. The inner velocity servo assumes a separate noisy velocity measurement; yaw, altitude, motor dynamics and real camera imagery are not simulated.</p></main>
+<script>
+const data=__SIMULATION_DATA__;
+const $=id=>document.getElementById(id);
+const colors=['#fb923c','#5eead4'];
+const X=x=>50+x*47,Y=y=>130-y*55;
+const escapeText=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+for(const seed of [...new Set(data.results.map(r=>r.seed))]) $('seed').add(new Option(seed,seed));
+let timer=null;
+function selected(){return data.results.filter(r=>r.scenario===$('scenario').value&&r.seed===Number($('seed').value))}
+function poly(rows,xf,yf,color,dash=''){return '<polyline points="'+rows.map(r=>xf(r)+','+yf(r)).join(' ')+'" fill="none" stroke="'+color+'" stroke-width="2.4" '+(dash?'stroke-dasharray="'+dash+'"':'')+'/>'}
+function render(){
+ const t=Number($('time').value),cases=selected();$('clock').textContent=t.toFixed(2)+' s';
+ let map='<rect x="30" y="'+Y(data.wall)+'" width="900" height="'+(Y(-data.wall)-Y(data.wall))+'" fill="#26384a" stroke="#90a5ba"/><path d="M50 130H910" stroke="#63788f" stroke-dasharray="6 8"/>';
+ for(const [a,b,c,d] of data.racks)map+='<rect x="'+X(a)+'" y="'+Y(d)+'" width="'+(X(b)-X(a))+'" height="'+(Y(c)-Y(d))+'" fill="#657184" stroke="#9ba9b9"/>';
+ map+='<circle cx="'+X(data.goal[0])+'" cy="'+Y(data.goal[1])+'" r="14" fill="none" stroke="#f8fafc" stroke-dasharray="4 3"/><text x="50" y="35" fill="#cbd5e1">START</text><text x="865" y="35" fill="#cbd5e1">GOAL</text>';
+ let chart='<rect x="50" y="20" width="880" height="160" fill="#102030"/>';
+ if($('scenario').value!=='clean')chart+='<rect x="'+(50+5*22)+'" y="20" width="'+7*22+'" height="160" fill="#526477" opacity=".35"/>';
+ for(let i=0;i<=4;i++){let y=180-i*40;chart+='<path d="M50 '+y+'H930" stroke="#36485a"/><text x="12" y="'+(y+5)+'" fill="#b9c9d9">'+(i/4).toFixed(2)+'</text>'}
+ for(let i=0;i<=40;i+=10)chart+='<text x="'+(50+i*22)+'" y="205" fill="#b9c9d9">'+i+'s</text>';
+ cases.forEach((c,i)=>{
+  const rows=c.rows.filter(r=>r.t<=t),last=rows[rows.length-1]||c.rows[0],end=c.rows[c.rows.length-1],color=colors[i];
+  map+=poly(rows,r=>X(r.x),r=>Y(r.y),color)+poly(rows,r=>X(r.est_x),r=>Y(r.est_y),color,'4 5');
+  map+='<circle cx="'+X(last.x)+'" cy="'+Y(last.y)+'" r="'+(data.radius*47)+'" fill="'+color+'" stroke="white" stroke-width="1"/>';
+  const scored=rows.filter(r=>r.risk_proxy!==null);
+  chart+=poly(scored,r=>50+22*r.t,r=>180-160*r.risk_proxy,color)+poly(scored,r=>50+22*r.t,r=>180-160*r.quality,color,'5 4');
+  $(c.protected?'shield':'baseline').innerHTML='<b>'+(c.protected?'SHIELD-VIO':'No shield')+'</b><p>State: '+escapeText(last.state)+'<br>Speed: '+last.speed.toFixed(2)+' m/s<br>Localization error: '+last.error.toFixed(3)+' m<br>Clearance: '+last.clearance.toFixed(3)+' m</p><small>Final: '+escapeText(end.state)+' · '+c.duration_s.toFixed(2)+' s · RMSE '+c.localization_rmse_m.toFixed(3)+' m</small>';
+ });
+ chart+='<path d="M'+(50+22*t)+' 20v160" stroke="#f8fafc" opacity=".7"/>';
+ $('map').innerHTML=map;$('chart').innerHTML=chart;
+}
+function stop(){if(timer!==null){clearInterval(timer);timer=null}$('play').textContent='Play'}
+$('play').onclick=()=>{if(timer!==null){stop();return}if(Number($('time').value)>=40)$('time').value=0;$('play').textContent='Pause';timer=setInterval(()=>{$('time').value=Math.min(40,Number($('time').value)+.15);render();if(Number($('time').value)>=40)stop()},50)};
+for(const id of ['scenario','seed'])$(id).onchange=()=>{stop();$('time').value=0;render()};$('time').oninput=render;render();
+</script></html>
