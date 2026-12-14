@@ -12,6 +12,7 @@ sudo apt-get install -y ros-jazzy-ros-base ros-jazzy-rviz2 ros-jazzy-rtabmap-ros
 if [[ "$mode" == stereo ]]; then exit 0; fi
 sudo apt-get install -y python3-rosdep python3-colcon-common-extensions
 source /opt/ros/jazzy/setup.bash
+root="$(pwd)"
 ws="$(realpath -m "${2:-$HOME/shield_openvins_ws}")"
 revision=69488123ed9362dd44b6f28e7f4680abbff1442b
 mkdir -p "$ws/src"
@@ -23,7 +24,7 @@ if [[ ! -e "$repo" ]]; then
   git -C "$repo" checkout --detach FETCH_HEAD
 fi
 test "$(git -C "$repo" rev-parse HEAD)" = "$revision"
-test -z "$(git -C "$repo" status --porcelain)"
+python3 "$root/scripts/patch_openvins_jazzy.py" "$repo"
 if [[ ! -e /etc/ros/rosdep/sources.list.d/20-default.list ]]; then sudo rosdep init; fi
 rosdep update
 rosdep install --from-paths "$ws/src" --ignore-src --rosdistro jazzy -y

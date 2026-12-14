@@ -256,3 +256,11 @@ runs the actual Gazebo, RViz and operator panel under Xvfb with the stereo
 frontend; captures the real desktop and window tree; and checks live readiness.
 Screenshots taken before readiness or on failure are diagnostic only.
 It does not establish successful full OpenVINS fusion or manual goal execution.
+
+### Runtime repair following PR 206
+The first desktop trial captured 1559 calibrated stereo pairs and real stereo
+odometry, but mapping was blocked by incompatible odometry reliability QoS.
+The pinned OpenVINS build also failed on a removed tf2_geometry_msgs header.
+The Jazzy-only header compatibility script, sensor QoS and stereo packet-to-scan
+synchronization are repaired here; subsequent runtime checks remain mandatory.
+No failed screenshot or map is promoted to a successful result.

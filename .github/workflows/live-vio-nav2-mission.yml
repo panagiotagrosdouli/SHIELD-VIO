@@ -6,6 +6,8 @@ on:
       - 'scripts/run_live_vio_mission.sh'
       - 'shield_vio/ros2/mission_*'
       - 'shield_vio/ros2/live_openvins*'
+      - 'scripts/patch_openvins_jazzy.py'
+      - 'shield_vio/ros2/stereo_slam.launch.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,8 +43,10 @@ jobs:
           git -C "$ws/src/open_vins" fetch --depth 1 origin "$OPENVINS_REVISION"
           git -C "$ws/src/open_vins" checkout --detach FETCH_HEAD
           test "$(git -C "$ws/src/open_vins" rev-parse HEAD)" = "$OPENVINS_REVISION"
+          python3 scripts/patch_openvins_jazzy.py "$ws/src/open_vins"
           rosdep update
           rosdep install --from-paths "$ws/src" --ignore-src --rosdistro jazzy -y
+          export CMAKE_BUILD_PARALLEL_LEVEL=2
           cd "$ws"
           colcon build --packages-up-to ov_msckf --parallel-workers 2 --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           source install/setup.bash
@@ -70,6 +74,8 @@ jobs:
         if: always()
         with:
           name: live-vio-nav2-mission-evidence
-          path: results/live-mission/
+          path: |
+            results/live-mission/
+            /tmp/openvins_ws/log/
           if-no-files-found: warn
           retention-days: 30

@@ -39,15 +39,27 @@ jobs:
             cleanup() { kill -TERM "$runner" 2>/dev/null || true; wait "$runner" 2>/dev/null || true; }
             trap cleanup EXIT
             ready=false
+            captured=false
             for _ in $(seq 1 240); do
               if ! kill -0 "$runner" 2>/dev/null; then break; fi
+              xwininfo -root -tree > "$out/window-tree-current.txt" || true
+              if grep -i gazebo "$out/window-tree-current.txt" >/dev/null && grep -i rviz "$out/window-tree-current.txt" >/dev/null && grep -F "SHIELD-VIO | Live simulator" "$out/window-tree-current.txt" >/dev/null; then
+                if [[ "$captured" == false ]]; then
+                  cp "$out/window-tree-current.txt" "$out/window-tree.txt"
+                  import -window root "$out/desktop.png"
+                  captured=true
+                fi
+              fi
               if [[ -s "$out/session/mission.json" ]] && /usr/bin/python3 -c "import json,sys; assert json.load(open(sys.argv[1])).get(\"mission_started\")" "$out/session/mission.json"; then
                 ready=true; break
               fi
               sleep 1
             done
-            xwininfo -root -tree > "$out/window-tree.txt" || true
-            import -window root "$out/desktop.png" || true
+            if [[ "$ready" == true ]]; then
+              xwininfo -root -tree > "$out/window-tree.txt"
+              import -window root "$out/desktop.png"
+            fi
+            test "$captured" = true || test "$ready" = true
             grep -i "Gazebo" "$out/window-tree.txt"
             grep -i "rviz" "$out/window-tree.txt"
             grep -F "SHIELD-VIO | Live simulator" "$out/window-tree.txt"

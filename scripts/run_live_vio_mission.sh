@@ -65,7 +65,7 @@ if [[ "$frontend" == stereo ]]; then
 fi
 start slam ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" \
   use_sim_time:=true database:="$out/map.db" navigation_grid:=true \
-  approx_sync:=true "${odom_args[@]}" \
+  approx_sync:=true sensor_qos:=1 "${odom_args[@]}" \
   left_image:=/mission/slam/left/image_rect right_image:=/mission/slam/right/image_rect \
   left_info:=/mission/slam/left/camera_info right_info:=/mission/slam/right/camera_info
 slam=${pids[-1]}

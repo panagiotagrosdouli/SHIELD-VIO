@@ -67,11 +67,20 @@ def setup(context):
                 "wait_imu_to_init": False,
             }], remappings=odom_remaps,
         ))
+    navigation = flag("navigation_grid")
+    if navigation:
+        # Raw stereo callbacks do not synchronize a LaserScan in RTAB-Map.
+        # Pack stereo without converting it to a depth image; RGBDImage supports both.
+        nodes.append(Node(package="rtabmap_sync", executable="stereo_sync",
+                          namespace="shield_slam", output="screen",
+                          parameters=[common, {"qos": qos, "approx_sync": False}],
+                          remappings=remaps))
     nodes.append(Node(
         package="rtabmap_slam", executable="rtabmap",
         namespace="shield_slam", name="rtabmap", output="screen",
         parameters=[common, {
-            "subscribe_stereo": True, "subscribe_depth": False,
+            "subscribe_stereo": not navigation, "subscribe_rgbd": navigation,
+            "rgbd_cameras": 1, "subscribe_depth": False,
             "subscribe_rgb": False, "subscribe_odom_info": False,
             "subscribe_odom": True, "odom_frame_id": "",
             "map_frame_id": value("map_frame"), "publish_tf": True,

@@ -15,6 +15,8 @@ from shield_vio.ros2.sensor_capture import decode_image
 def main():
     import rclpy
     from rclpy.clock import Clock, ClockType
+    from rclpy.executors import ExternalShutdownException
+    from rclpy.signals import SignalHandlerOptions
     from rclpy.parameter import Parameter
     from rclpy.qos import qos_profile_sensor_data
     from geometry_msgs.msg import Twist
@@ -34,9 +36,18 @@ def main():
     writer.writerow(["sim_ns", "wall_s", "state", "heuristic_score", "visual_features",
                      "position_cov_trace_m2", "sensor_ok", "map_ok", "scan_ok",
                      "requested_v", "requested_w", "applied_v", "applied_w"])
-    rclpy.init()
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = rclpy.create_node("mission_supervisor", parameter_overrides=[
         Parameter("use_sim_time", value=True)])
+    import signal
+    stopping = False
+
+    def stop_signal(*_):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGINT, stop_signal)
+    signal.signal(signal.SIGTERM, stop_signal)
     policy = Supervisor(args.mode == "shield")
     sim = node.create_publisher(Twist, "/shield_lab/gz_cmd_vel", 1)
     status = node.create_publisher(String, "/mission/supervisor_state", 10)
@@ -140,10 +151,10 @@ def main():
             graph_pubs[side][kind] = node.create_publisher(typ, f"/mission/slam/{side}/{suffix}", 10)
             node.create_subscription(typ, f"/mission/{side}/{suffix}",
                                      lambda m, s=side, k=kind: graph_input(m, s, k), 10)
-    node.create_subscription(Odometry, "/mission/odom", odom, 20)
+    node.create_subscription(Odometry, "/mission/odom", odom, qos_profile_sensor_data)
     node.create_subscription(Imu, "/mission/imu", imu, qos_profile_sensor_data)
     node.create_subscription(LaserScan, "/mission/scan", scan, qos_profile_sensor_data)
-    node.create_subscription(Info, "/shield_slam/info", lambda m: mark("map", m), 10)
+    node.create_subscription(Info, "/shield_slam/info", lambda m: mark("map", m), qos_profile_sensor_data)
     node.create_subscription(Twist, "/cmd_vel", cmd, 10)
 
     def tick():
@@ -172,11 +183,13 @@ def main():
 
     node.create_timer(.05, tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
     try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
+        while rclpy.ok() and not stopping:
+            rclpy.spin_once(node, timeout_sec=.05)
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        sim.publish(Twist())
+        if rclpy.ok():
+            sim.publish(Twist())
         stream.close()
         node.destroy_node()
         rclpy.try_shutdown()
