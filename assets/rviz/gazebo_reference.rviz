@@ -1,0 +1,47 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Enabled: true
+      Name: Grid
+      Plane Cell Count: 20
+      Cell Size: 0.25
+      Color: 100; 110; 120
+      Alpha: 0.5
+      Reference Frame: <Fixed Frame>
+    - Class: rviz_default_plugins/Path
+      Enabled: true
+      Name: Measured Gazebo reference (offline)
+      Color: 0; 210; 180
+      Alpha: 1
+      Line Style: Billboards
+      Line Width: 0.025
+      Buffer Length: 1
+      Pose Style: None
+      Topic:
+        Value: /shield_vio/evaluation/reference_path
+        Depth: 1
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+  Enabled: true
+  Global Options:
+    Fixed Frame: gazebo_world
+    Background Color: 24; 34; 45
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: TopDownOrtho
+      Scale: 150
+      X: 0.5
+      Y: 0
+Window Geometry:
+  Width: 1000
+  Height: 700
