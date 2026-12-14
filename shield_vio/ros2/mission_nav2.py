@@ -1,0 +1,153 @@
+"""Nav2 action-driven repeated visits; goal coordinates use only estimated map TF."""
+import argparse
+import json
+import math
+import time
+from pathlib import Path
+
+
+def main():
+    import rclpy
+    from action_msgs.msg import GoalStatus
+    from geometry_msgs.msg import PoseStamped
+    from nav2_msgs.action import NavigateToPose
+    from nav_msgs.msg import OccupancyGrid
+    from rclpy.action import ActionClient
+    from rclpy.qos import QoSProfile, DurabilityPolicy
+    from rclpy.time import Time
+    from std_msgs.msg import UInt64, String
+    from tf2_ros import Buffer, TransformListener, TransformException
+
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--deadline", type=float, default=240.)
+    args = p.parse_args()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    rclpy.init()
+    node = rclpy.create_node("mission_nav2", parameter_overrides=[
+        rclpy.parameter.Parameter("use_sim_time", value=True)])
+    buffer = Buffer()
+    listener = TransformListener(buffer, node)  # noqa: F841
+    client = ActionClient(node, NavigateToPose, "/navigate_to_pose")
+    start_pub = node.create_publisher(UInt64, "/mission/start_ns", 10)
+    map_ready = False
+    state = "UNKNOWN"
+
+    def grid(m):
+        nonlocal map_ready
+        map_ready = bool(m.data) and any(x == 0 for x in m.data)
+
+    def supervisor(m):
+        nonlocal state
+        state = m.data
+
+    node.create_subscription(OccupancyGrid, "/map", grid,
+                             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+    node.create_subscription(String, "/mission/supervisor_state", supervisor, 10)
+    result = {"goal_count": 8, "goals": [], "mission_started": False, "confirmatory": False}
+    active = None
+
+    def now():
+        return node.get_clock().now().nanoseconds
+
+    def spin_until(test, wall_end, sim_end=None):
+        while rclpy.ok() and time.monotonic() < wall_end and (sim_end is None or now() < sim_end):
+            if test():
+                return True
+            rclpy.spin_once(node, timeout_sec=.1)
+        return False
+
+    origin = None
+
+    def ready():
+        nonlocal origin
+        if not (map_ready and client.server_is_ready() and now() > 0
+                and start_pub.get_subscription_count() > 0):
+            return False
+        try:
+            origin = buffer.lookup_transform("map", "base_link", Time()).transform
+        except TransformException:
+            return False
+        return True
+
+    try:
+        if not spin_until(ready, time.monotonic()+180):
+            raise RuntimeError("no initialized VIO/map/Nav2 action within startup window")
+        q = origin.rotation
+        yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+        x0, y0 = origin.translation.x, origin.translation.y
+        c, s = math.cos(yaw), math.sin(yaw)
+        start = now()
+        result.update(mission_started=True, start_ns=start, map_origin=[x0,y0,yaw])
+        start_pub.publish(UInt64(data=start))
+        sim_end = start + int(args.deadline*1e9)
+        wall_end = time.monotonic()+900
+        # Two circuits including explicit revisits. Goals are not simulator truth.
+        goals = [(1.4,0.,0.), (1.4,1.2,math.pi/2), (0.,1.2,math.pi), (0.,0.,-math.pi/2)]*2
+        for index, (x, y, angle) in enumerate(goals):
+            record = {"index": index, "attempts": [], "succeeded": False}
+            result["goals"].append(record)
+            for _ in range(3):
+                if now() >= sim_end or time.monotonic() >= wall_end:
+                    break
+                goal = NavigateToPose.Goal()
+                goal.pose = PoseStamped()
+                goal.pose.header.frame_id = "map"
+                goal.pose.header.stamp = node.get_clock().now().to_msg()
+                goal.pose.pose.position.x, goal.pose.pose.position.y = x0+c*x-s*y, y0+s*x+c*y
+                goal.pose.pose.orientation.z = math.sin((yaw+angle)/2)
+                goal.pose.pose.orientation.w = math.cos((yaw+angle)/2)
+                entry = {"start_ns": now(), "target_xy": [goal.pose.pose.position.x,
+                                                          goal.pose.pose.position.y]}
+                record["attempts"].append(entry)
+                future = client.send_goal_async(goal)
+                if not spin_until(future.done, time.monotonic()+15, sim_end):
+                    entry["status"] = "send_timeout"
+                    # A late acceptance could still move; terminate instead of issuing a second goal.
+                    raise RuntimeError("goal acknowledgement timeout")
+                active = future.result()
+                if not active.accepted:
+                    active = None
+                    entry["status"] = "rejected"
+                    break
+                done = active.get_result_async()
+                if not spin_until(done.done, wall_end, sim_end):
+                    cancel = active.cancel_goal_async()
+                    spin_until(cancel.done, time.monotonic()+10)
+                    entry["status"] = "deadline"
+                    active = None
+                    break
+                reply = done.result()
+                active = None
+                entry.update(status=int(reply.status), end_ns=now())
+                if reply.status == GoalStatus.STATUS_SUCCEEDED:
+                    record["succeeded"] = True
+                    break
+                # Automatic replanning after failure; supervisor retains motion authority.
+                if not spin_until(lambda: state in ("RUN","SLOW","INDEPENDENT_STOP"),
+                                  min(wall_end,time.monotonic()+45), sim_end):
+                    break
+            if not record["succeeded"]:
+                break
+        result["end_ns"] = now()
+    except Exception as exc:
+        result["error"] = str(exc)
+    finally:
+        if active is not None:
+            try:
+                f = active.cancel_goal_async()
+                spin_until(f.done,time.monotonic()+5)
+            except Exception:
+                pass
+        result["completed_goals"] = sum(x["succeeded"] for x in result["goals"])
+        result["mission_complete"] = result["completed_goals"] == result["goal_count"]
+        args.output.write_text(json.dumps(result,indent=2)+"\n")
+        print(json.dumps(result,indent=2),flush=True)
+        node.destroy_node()
+        rclpy.try_shutdown()
+    if not result["mission_started"] or "error" in result:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
