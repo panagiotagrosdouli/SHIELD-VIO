@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Simulator-only. Never source physical robot drivers in this process.
 set -eo pipefail
+# Source checkout and installed ament share use the same mission orchestration.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+launch_root="$root/shield_vio/ros2"
+if [[ "${SHIELD_VIO_INSTALLED:-0}" == 1 ]]; then launch_root="$root/launch"; fi
 if [[ $# < 4 || $# > 6 ]]; then echo "usage: $0 clean|fault|manual baseline|shield OUTPUT OPENVINS_WS [--interactive] [--stereo]"; exit 2; fi
 condition="$1"; mode="$2"; out="$(realpath -m "$3")"; ws="$4"
 shift 4
@@ -16,9 +20,11 @@ if [[ "$frontend" == openvins ]]; then ws="$(realpath "$ws")"; fi
 [[ "$mode" == baseline || "$mode" == shield ]]
 [[ ! -e "$out" ]]
 mkdir -p "$out"
-source /opt/ros/jazzy/setup.bash
+cd "$root"
+# Native launch already sourced the ROS overlay; do not reset its environment.
+if [[ "${SHIELD_VIO_INSTALLED:-0}" != 1 ]]; then source /opt/ros/jazzy/setup.bash; fi
 if [[ "$frontend" == openvins ]]; then source "$ws/install/setup.bash"; fi
-export PYTHONPATH="$PWD:$PYTHONPATH"
+export PYTHONPATH="$root:${PYTHONPATH:-}"
 export ROS_DOMAIN_ID=83 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 export GZ_PARTITION="shield_live_mission_${condition}_${mode}_$$"
 if [[ "$interactive" == false ]]; then export LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless; fi
@@ -63,14 +69,14 @@ odom_args=(external_odom:=/mission/odom)
 if [[ "$frontend" == stereo ]]; then
   odom_args=(odom_topic:=/mission/odom odom_input_prefix:=/mission)
 fi
-start slam ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" \
+start slam ros2 launch "$launch_root/stereo_slam.launch.py" \
   use_sim_time:=true database:="$out/map.db" navigation_grid:=true \
   approx_sync:=true sensor_qos:=1 "${odom_args[@]}" \
   left_image:=/mission/slam/left/image_rect right_image:=/mission/slam/right/image_rect \
   left_info:=/mission/slam/left/camera_info right_info:=/mission/slam/right/camera_info
 slam=${pids[-1]}
 if [[ "$frontend" == openvins ]]; then
-  start openvins ros2 launch "$PWD/shield_vio/ros2/live_openvins.launch.py" \
+  start openvins ros2 launch "$launch_root/live_openvins.launch.py" \
     config:="$out/openvins/config/estimator_config.yaml"
   start vio_adapter /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter
 fi

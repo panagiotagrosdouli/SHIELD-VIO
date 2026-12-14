@@ -322,3 +322,24 @@ The recorder now checks process existence quietly, reports the exit code,
 preserves a screenshot while windows exist, and writes recording_status.json.
 TF diagnostics are evaluated independently of the lifecycle gate. A valid
 video does not turn a failed navigation gate into success.
+
+### Native ROS 2 package (Jazzy)
+From an Ubuntu 24.04 workspace, put this repository in src/SHIELD-VIO,
+install runtime dependencies with scripts/install_live_simulation.sh stereo,
+source /opt/ros/jazzy/setup.bash, then run:
+
+```bash
+colcon build --packages-select shield_vio
+source install/setup.bash
+ros2 pkg executables shield_vio
+ros2 launch shield_vio simulation.launch.py
+```
+
+The native launch runs the same simulator-only orchestration with installed
+assets and Python modules. Use frontend:=openvins openvins_ws:=/path/to/ws
+for the optional separately built OpenVINS overlay; default stereo is not
+visual-inertial fusion. Use gui:=false condition:=clean for headless missions.
+Use a new output:=/absolute/path for each run. ROS_DOMAIN_ID=83, localhost
+communication, and a private Gazebo partition are enforced by the runner.
+The package does not start physical robot drivers. Native package discovery
+and live ROS graph are separate checks from successful navigation.
