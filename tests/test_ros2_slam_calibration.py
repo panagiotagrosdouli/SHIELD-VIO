@@ -1,17 +1,19 @@
 import numpy as np
+import pytest
 import yaml
 
 from shield_vio.ros2.euroc_stereo_replay import calibration, quaternion
 
 
-def test_rectified_baseline_from_metric_extrinsics(tmp_path):
+@pytest.mark.parametrize("distortion_model", ["radial-tangential", "radtan"])
+def test_rectified_baseline_from_metric_extrinsics(tmp_path, distortion_model):
     for camera, baseline in (("cam0", 0.0), ("cam1", 0.11)):
         folder = tmp_path / "mav0" / camera
         folder.mkdir(parents=True)
         transform = np.eye(4)
         transform[0, 3] = baseline
         sensor = {
-            "camera_model": "pinhole", "distortion_model": "radial-tangential",
+            "camera_model": "pinhole", "distortion_model": distortion_model,
             "resolution": [64, 48], "intrinsics": [50., 50., 32., 24.],
             "distortion_coefficients": [0., 0., 0., 0.],
             "T_BS": {"data": transform.ravel().tolist()},
