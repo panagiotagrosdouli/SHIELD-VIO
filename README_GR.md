@@ -12,6 +12,17 @@
 
 <p align="center"><em>Εννοιολογικό research overview. Τα evidence panels του repository είναι Synthetic Validation και δεν αποτελούν hardware ή formal-safety απόδειξη.</em></p>
 
+## Πραγματικά βίντεο ROS 2 simulation
+
+Καταγραφή της πραγματικής οθόνης Gazebo Harmonic, ROS 2 Jazzy, RViz2 και SHIELD Control Panel.
+
+| Ζωντανό SLAM και Gazebo | Στόχος Nav2 και επιτήρηση SHIELD |
+|---|---|
+| [![Πραγματικό Gazebo και RViz2](https://raw.githubusercontent.com/panagiotagrosdouli/SHIELD-VIO/simulation-media/ros2-desktop-preview.gif)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-desktop.mp4) | [![Πραγματικός στόχος Nav2](https://raw.githubusercontent.com/panagiotagrosdouli/SHIELD-VIO/simulation-media/ros2-nav2-preview.gif)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-nav2.mp4) |
+| [Πλήρες MP4 (3:20)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-desktop.mp4) · [Αρχικό artifact](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49262797168/artifacts/16739391570) | [Πλήρες MP4 (4:09)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-nav2.mp4) · [Αρχικό artifact](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49263764641/artifacts/16740735232) |
+
+Πρόκειται για διαγνωστικές καταγραφές, όχι επιβεβαιωμένη αυτόνομη πλοήγηση. Στη δεύτερη εκτέλεση ενεργοποιήθηκε το Nav2 και στάλθηκε στόχος, αλλά δεν παρατηρήθηκε μετατόπιση. Οι προεπισκοπήσεις GIF προέρχονται από τα πραγματικά MP4. [Οδηγίες εκκίνησης ROS 2](shield_vio/ros2/README.md).
+
 ## Περίληψη
 
 Το **SHIELD-VIO** είναι ένα reproducible research framework που εξετάζει πώς ένα visual–inertial estimator μπορεί να αναγνωρίζει έγκαιρα ότι η εκτίμηση κατάστασης γίνεται αναξιόπιστη, να ποσοτικοποιεί τον κίνδυνο επικείμενης αποτυχίας και να προστατεύει τη downstream πλοήγηση πριν το localization failure γίνει safety-critical.
