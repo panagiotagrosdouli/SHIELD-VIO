@@ -1,0 +1,53 @@
+diff --git a/ov_msckf/src/core/VioManager.cpp b/ov_msckf/src/core/VioManager.cpp
+--- a/ov_msckf/src/core/VioManager.cpp
++++ b/ov_msckf/src/core/VioManager.cpp
+@@ -21,3 +21,5 @@
+ 
+ #include "VioManager.h"
++#include <cstdio>
++#include <cstdlib>
+ 
+@@ -280,3 +282,13 @@
+   // Perform our feature tracking!
+   trackFEATS->feed_new_camera(message);
++  // Research telemetry only, on the pinned serial replay path.
++  if (std::getenv("SHIELD_VIO_TELEMETRY") != nullptr) {
++    const auto ids = trackFEATS->get_last_ids();
++    for (const auto camera : message.sensor_ids) {
++      const auto it = ids.find(camera);
++      if (it != ids.end())
++        std::fprintf(stderr, "SHIELD_TRACK,%.17g,%zu,%zu\n", message.timestamp,
++                     static_cast<size_t>(camera), it->second.size());
++    }
++  }
+ 
+diff --git a/ov_msckf/src/update/UpdaterMSCKF.cpp b/ov_msckf/src/update/UpdaterMSCKF.cpp
+--- a/ov_msckf/src/update/UpdaterMSCKF.cpp
++++ b/ov_msckf/src/update/UpdaterMSCKF.cpp
+@@ -21,3 +21,5 @@
+ 
+ #include "UpdaterMSCKF.h"
++#include <cstdio>
++#include <cstdlib>
+ 
+@@ -59,3 +61,5 @@
+ 
+   // Return if no features
++  if (std::getenv("SHIELD_VIO_TELEMETRY") != nullptr)
++    std::fprintf(stderr, "SHIELD_MSCKF_BEGIN,%.17g,%zu\n", state->_timestamp, feature_vec.size());
+   if (feature_vec.empty())
+@@ -223,3 +227,7 @@
+ 
+     // Check if we should delete or not
++    if (std::getenv("SHIELD_VIO_TELEMETRY") != nullptr)
++      std::fprintf(stderr, "SHIELD_NIS,%.17g,%lld,%.17g,%.17g,%d\n", state->_timestamp,
++                   static_cast<long long>(res.rows()), chi2, _options.chi2_multipler * chi2_check,
++                   static_cast<int>(!(chi2 > _options.chi2_multipler * chi2_check)));
+     if (chi2 > _options.chi2_multipler * chi2_check) {
+@@ -284,3 +292,6 @@
+   // 6. With all good features update the state
+   StateHelper::EKFUpdate(state, Hx_order_big, Hx_big, res_big, R_big);
++  if (std::getenv("SHIELD_VIO_TELEMETRY") != nullptr)
++    std::fprintf(stderr, "SHIELD_MSCKF_UPDATE,%.17g,%zu,%lld\n", state->_timestamp,
++                 feature_vec.size(), static_cast<long long>(res_big.rows()));
+   rT5 = boost::posix_time::microsec_clock::local_time();
