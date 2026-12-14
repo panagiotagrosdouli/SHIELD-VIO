@@ -56,3 +56,16 @@ def test_reject_incomplete_stereo_and_invalid_matrix():
     with pytest.raises(ValueError):
         align(s, s, x, ok)
     assert len(NAMES) == 9
+
+
+def test_partial_camera_explicit_mask_and_no_backfill():
+    tracks = {(1_000_000_000, 0): 10, (1_000_000_000, 1): 20, (1_050_000_000, 1): 0}
+    with pytest.raises(ValueError, match="incomplete stereo"):
+        frame_rows(tracks, {})
+    t, x, valid = frame_rows(tracks, {}, allow_partial_camera=True)
+    assert valid[0, :2].all()
+    assert not valid[1, 0] and x[1, 0] == 0
+    assert valid[1, 1] and x[1, 1] == 0
+    result = align(t + 2_000_000, t, x, valid)
+    assert not result.valid[1, 0] and result.source_timestamps_ns[1, 0] == -1
+    assert result.valid[1, 1]

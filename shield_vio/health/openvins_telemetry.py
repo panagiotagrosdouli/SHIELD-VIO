@@ -37,18 +37,22 @@ def _ordered(t):
     return x
 
 
-def frame_rows(tracks, updates):
+def frame_rows(tracks, updates, *, allow_partial_camera=False):
     """Use one stereo frame only; never carry old NIS into a no-gate frame."""
     timestamps = _ordered(sorted({t for t, _ in tracks}))
-    if any((int(t), c) not in tracks for t in timestamps for c in (0, 1)):
+    if {c for _, c in tracks} != {0, 1}:
+        raise ValueError("one camera never observed")
+    if not allow_partial_camera and any((int(t), c) not in tracks for t in timestamps for c in (0, 1)):
         raise ValueError("incomplete stereo observations")
     if not set(updates).issubset(set(timestamps)):
         raise ValueError("update without stereo frame")
     values = np.zeros((len(timestamps), len(NAMES)))
     valid = np.zeros_like(values, dtype=bool)
     for i, t in enumerate(timestamps):
-        values[i, :2] = [tracks[t, c] for c in (0, 1)]
-        valid[i, :2] = True
+        for c in (0, 1):
+            if (t, c) in tracks:
+                values[i, c] = tracks[t, c]
+                valid[i, c] = True
         u = updates.get(t)
         if u is None:
             continue

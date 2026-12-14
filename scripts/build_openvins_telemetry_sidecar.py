@@ -15,7 +15,9 @@ from shield_vio.health.openvins_telemetry import MAX_AGE_NS, MIN_LAG_NS, NAMES, 
 
 def build(root, output):
     report = json.loads((root / "audit/telemetry_audit.json").read_text())
-    if (report["schema_version"] != "SHIELD_VIO_OPENVINS_SERIAL_TELEMETRY_AUDIT_V1"
+    partial = report["schema_version"] == "SHIELD_VIO_OPENVINS_SERIAL_TELEMETRY_AUDIT_V2"
+    if (not partial and report["schema_version"] != "SHIELD_VIO_OPENVINS_SERIAL_TELEMETRY_AUDIT_V1"
+            or (partial and report.get("partial_camera_policy") != "absent observation is missing, never a zero count")
             or report["sequence"] != "MH_01_easy" or report["split"] != "train"
             or not report["baseline_export_exact_match"] or report["confirmatory"]
             or report["training_authorized"] or report["test_partition_loaded"]
@@ -32,14 +34,19 @@ def build(root, output):
     if sha(log) != report["instrumented_log_sha256"]:
         raise ValueError("telemetry log hash mismatch")
     with log.open() as stream:
-        tracks, updates = parse(stream)
-    if (len(tracks) // 2 != report["stereo_timestamps"] or len(updates) != report["msckf_calls"]
+        tracks, updates = parse(stream, allow_partial_camera=partial)
+    times = {t for t, _ in tracks}
+    stereo = sum(all((t, c) in tracks for c in (0, 1)) for t in times)
+    if partial and (len(times) != report["source_frame_timestamps"] or
+                    {str(c): sum((t, c) not in tracks for t in times) for c in (0, 1)} != report["camera_missing_counts"]):
+        raise ValueError("partial camera counts mismatch")
+    if (stereo != report["stereo_timestamps"] or len(updates) != report["msckf_calls"]
             or sum(len(u["nis"]) for u in updates.values()) != report["nis_samples"]
             or sum(u["update"] is not None for u in updates.values()) != report["executed_updates"]):
         raise ValueError("audit counts mismatch")
     grid = np.array([s.timestamp_camera_ns for s in _parse_states(
         raw / "state_estimate.txt", raw / "state_deviation.txt")], dtype=np.int64)
-    ts, x, ok = frame_rows(tracks, updates)
+    ts, x, ok = frame_rows(tracks, updates, allow_partial_camera=partial)
     full = align(grid, ts, x, ok)
     # Rebuild several prefixes without any later source frame.
     for n in sorted({max(1, len(grid) // i) for i in (2, 3, 5)}):
@@ -64,7 +71,8 @@ def build(root, output):
             writer.writerow([int(t), *[v for a, b, c in zip(row, valid, source, strict=True)
                                       for v in (float(a), int(not b), int(c))]])
     result = {
-        "schema_version": "SHIELD_VIO_OPENVINS_TELEMETRY_SIDECAR_V1",
+        "schema_version": ("SHIELD_VIO_OPENVINS_TELEMETRY_SIDECAR_V2" if partial
+                           else "SHIELD_VIO_OPENVINS_TELEMETRY_SIDECAR_V1"),
         "source_audit_sha256": sha(root / "audit/telemetry_audit.json"),
         "source_log_sha256": sha(log), "feature_csv_sha256": sha(path),
         "grid": "instrumented_state_camera_clock", "sequence": "MH_01_easy", "split": "train",
