@@ -166,3 +166,19 @@ physical safety.
 
 Upstream: https://github.com/introlab/rtabmap_ros and
 https://index.ros.org/p/rtabmap_launch/ .
+
+## Live Gazebo Harmonic stereo SLAM
+
+The [simulation workflow](../../.github/workflows/gazebo-real-stereo-slam.yml)
+starts the actual Gazebo physics and OGRE2 rendering server, ROS-Gazebo
+bridge, calibrated exact-time stereo bridge and RTAB-Map simultaneously.
+The existing moving bench drives the generic research robot (not TurtleBot 4)
+only in an isolated simulator domain. The stereo bridge derives the 0.12 m
+baseline and model-origin optical transforms from the generated SDF.
+IMU is captured but not fused by this stereo baseline. Model truth is saved
+separately and used only after SLAM stops. The workflow retains images, IMU,
+commands, world, logs, database, graph and matched accuracy results. The
+short motion profile does not guarantee a loop; this mapping smoke requires
+geometry and at least three graph nodes, not a loop. A repeat-visit mission,
+external OpenVINS, Nav2 and risk-aware autonomous control remain separate
+gates. Do not interpret simulator commands as physical safety validation.
