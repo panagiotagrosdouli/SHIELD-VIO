@@ -1,0 +1,44 @@
+name: Gazebo matched visual and IMU fault inputs
+on:
+  pull_request:
+    paths:
+      - 'scripts/prepare_gazebo_fault_pairs.py'
+      - 'tests/test_gazebo_fault_pairs.py'
+      - '.github/workflows/gazebo-fault-inputs.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev,dataset]'
+      - run: pytest -q tests/test_gazebo_fault_pairs.py
+      - name: Verify pinned moving Gazebo capture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49243480418" | jq -e '.conclusion == "success" and .head_sha == "ebd543adb18d9d2975ad5a4e12379a81a803a7a0"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16729633391/zip" > source.zip
+          echo "392f04a1d58785bd56f4e58b30c2c325abbc971a932baa1ddf26c7547f2bf21b  source.zip" | sha256sum -c -
+          unzip -q source.zip -d source
+      - run: python -m scripts.prepare_gazebo_fault_pairs --source source --output results/fault_pairs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gazebo-matched-fault-inputs
+          path: |
+            results/fault_pairs/*/sensor.bag
+            results/fault_pairs/clean/replay_input.json
+            results/fault_pairs/fault_pair_manifest.json
+          if-no-files-found: warn
+          retention-days: 30
