@@ -61,6 +61,12 @@ def build(base, output):
       <joint name="slide" type="prismatic"><parent>anchor</parent><child>block</child>
         <axis><xyz>0 1 0</xyz><limit><lower>-2.2</lower><upper>1.5</upper><effort>30</effort><velocity>0.3</velocity></limit></axis>
       </joint>
+      <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+        <publish_link_pose>true</publish_link_pose><publish_sensor_pose>false</publish_sensor_pose>
+        <publish_visual_pose>false</publish_visual_pose><publish_collision_pose>false</publish_collision_pose>
+        <publish_model_pose>false</publish_model_pose><publish_nested_model_pose>false</publish_nested_model_pose>
+        <use_pose_vector_msg>true</use_pose_vector_msg><update_frequency>20</update_frequency>
+      </plugin>
       <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
         <joint_name>slide</joint_name><topic>/shield_lab/obstacle_target</topic><p_gain>8</p_gain><i_gain>0</i_gain><d_gain>1</d_gain><cmd_max>15</cmd_max><cmd_min>-15</cmd_min>
       </plugin>

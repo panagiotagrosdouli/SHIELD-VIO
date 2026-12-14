@@ -23,7 +23,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     log = args.output.open("w", newline="")
     writer = csv.writer(log)
-    writer.writerow(["stamp_ns", "stream", "applied_fault"])
+    writer.writerow(["stamp_ns", "stream", "applied_fault", "source_value", "published_value"])
     rclpy.init()
     node = rclpy.create_node("mission_fault_relay")
     start = None
@@ -66,11 +66,14 @@ def main():
 
         def image(msg, pub=image_pub, name=side):
             stamp, _, fault = phase(msg)
+            before = after = ""
             if fault == "camera_blackout":
+                before = sum(bool(x) for x in msg.data)
                 msg = copy.deepcopy(msg)
                 msg.data = bytes(len(msg.data))
+                after = sum(bool(x) for x in msg.data)
             pub.publish(msg)
-            writer.writerow([stamp, name, fault if fault == "camera_blackout" else "none"])
+            writer.writerow([stamp, name, fault if fault == "camera_blackout" else "none", before, after])
 
         node.create_subscription(Image, f"/stereo/{side}/image_rect", image, 10)
         node.create_subscription(CameraInfo, f"/stereo/{side}/camera_info",
@@ -81,13 +84,14 @@ def main():
     def imu(msg):
         nonlocal target
         stamp, elapsed, fault = phase(msg)
+        before = msg.angular_velocity.z
         if fault == "gyro_bias":
             msg = copy.deepcopy(msg)
             msg.angular_velocity.z += .12
         imu_pub.publish(msg)
         if stamp % 100_000_000 < 5_000_000:
             fault_status.publish(String(data=fault))
-        writer.writerow([stamp, "imu", fault if fault == "gyro_bias" else "none"])
+        writer.writerow([stamp, "imu", fault if fault == "gyro_bias" else "none", before, msg.angular_velocity.z])
         if start is not None:
             desired = obstacle_target(elapsed)
             if desired != target:

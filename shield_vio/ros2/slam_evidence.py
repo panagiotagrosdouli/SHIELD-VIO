@@ -117,6 +117,26 @@ def main():
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     handles = []
     columns = ["timestamp_ns", "x", "y", "z", "qx", "qy", "qz", "qw", "frame_id"]
+    def checkpoint():
+        with (args.output / "loop_events.tmp").open("w", newline="") as h:
+            writer = csv.writer(h)
+            writer.writerow(["timestamp_ns", "ref_id", "loop_closure_id", "proximity_id"])
+            writer.writerows(rows)
+        with (args.output / "optimized_graph.tmp").open("w", newline="") as h:
+            writer = csv.writer(h)
+            writer.writerow(["node_id", *columns[:-1]])
+            for i, p in sorted(last_graph.items()):
+                writer.writerow([i, stamps.get(i, ""), *p])
+        (args.output / "loop_events.tmp").replace(args.output / "loop_events.csv")
+        (args.output / "optimized_graph.tmp").replace(args.output / "optimized_graph.csv")
+        report = summarize(refs, loops, graph_ids, cloud_points, args.min_nodes, grid_cells)
+        report["graph_nodes_with_source_stamp"] = len(graph_ids.intersection(stamps))
+        report["passed"] = report["mapping_observed"] and (
+            not args.require_loop or report["loop_closure_reported"])
+        (args.output / "summary.tmp").write_text(json.dumps(report, indent=2) + "\n")
+        (args.output / "summary.tmp").replace(args.output / "summary.json")
+        return report
+
     try:
         for key in ("odom", "online_map_pose"):
             h = (args.output / f"{key}.csv").open("w", newline="")
@@ -124,27 +144,20 @@ def main():
             streams[key] = csv.writer(h)
             streams[key].writerow(columns)
         until = time.monotonic() + args.duration
+        next_checkpoint = 0.
         while rclpy.ok() and not stopping and time.monotonic() < until:
             rclpy.spin_once(node, timeout_sec=0.2)
+            if time.monotonic() >= next_checkpoint:
+                for h in handles:
+                    h.flush()
+                checkpoint()
+                next_checkpoint = time.monotonic() + 2.
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         for h in handles:
             h.close()
-        with (args.output / "loop_events.csv").open("w", newline="") as h:
-            writer = csv.writer(h)
-            writer.writerow(["timestamp_ns", "ref_id", "loop_closure_id", "proximity_id"])
-            writer.writerows(rows)
-        with (args.output / "optimized_graph.csv").open("w", newline="") as h:
-            writer = csv.writer(h)
-            writer.writerow(["node_id", *columns[:-1]])
-            for i, p in sorted(last_graph.items()):
-                writer.writerow([i, stamps.get(i, ""), *p])
-        report = summarize(refs, loops, graph_ids, cloud_points, args.min_nodes, grid_cells)
-        report["graph_nodes_with_source_stamp"] = len(graph_ids.intersection(stamps))
-        report["passed"] = report["mapping_observed"] and (
-            not args.require_loop or report["loop_closure_reported"])
-        (args.output / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
+        report = checkpoint()
         node.destroy_node()
         rclpy.try_shutdown()
     print(json.dumps(report, indent=2))

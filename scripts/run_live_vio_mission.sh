@@ -89,7 +89,7 @@ start supervisor /usr/bin/python3 -m shield_vio.ros2.mission_supervisor --mode "
 supervisor=${pids[-1]}
 start evidence /usr/bin/python3 -m shield_vio.ros2.slam_evidence --output "$out/slam" --odom-topic /mission/odom --grid-topic /map --min-nodes 3 --duration "$([[ "$interactive" == true ]] && echo 28800 || echo 1800)"
 evidence=${pids[-1]}
-start truth /usr/bin/python3 -m shield_vio.ros2.mission_truth --output "$out/evaluation_only/truth.csv"
+start truth /usr/bin/python3 -m shield_vio.ros2.mission_truth --output "$out/evaluation_only/truth.csv" --obstacle-output "$out/evaluation_only/obstacle.csv"
 truth=${pids[-1]}
 start bridge ros2 run ros_gz_bridge parameter_bridge \
   '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock' \
@@ -100,6 +100,7 @@ start bridge ros2 run ros_gz_bridge parameter_bridge \
   '/shield_lab/imu@sensor_msgs/msg/Imu[gz.msgs.IMU' \
   '/shield_lab/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan' \
   '/model/shield_lab_robot/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V' \
+  '/model/crossing_obstacle/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V' \
   '/shield_lab/gz_cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist' \
   '/shield_lab/obstacle_target@std_msgs/msg/Float64]gz.msgs.Double'
 start nav2 ros2 launch nav2_bringup navigation_launch.py use_sim_time:=true \

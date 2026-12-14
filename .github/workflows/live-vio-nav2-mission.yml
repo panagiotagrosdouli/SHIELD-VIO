@@ -9,6 +9,9 @@ on:
       - 'scripts/patch_openvins_jazzy.py'
       - 'scripts/evaluate_live_mission.py'
       - 'scripts/configure_live_openvins.py'
+      - 'scripts/mission_fault_evidence.py'
+      - 'scripts/audit_rtabmap_db.py'
+      - 'scripts/build_gazebo_mission_world.py'
       - 'shield_vio/ros2/stereo_slam.launch.py'
   workflow_dispatch:
 permissions:
