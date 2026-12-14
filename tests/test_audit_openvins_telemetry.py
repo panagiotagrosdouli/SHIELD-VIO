@@ -37,3 +37,14 @@ def test_bad_provenance_or_numeric_gate_fails_closed(index, replacement):
     lines[index] = replacement
     with pytest.raises(ValueError):
         parse(lines)
+
+
+def test_partial_camera_opt_in_preserves_missing_and_observed_zero():
+    lines = rows()
+    del lines[6]
+    with pytest.raises(ValueError, match="incomplete stereo"):
+        parse(lines)
+    tracks, updates = parse(lines, allow_partial_camera=True)
+    assert (1_500_000_000, 0) not in tracks
+    assert tracks[1_500_000_000, 1] == 0
+    assert updates[1_500_000_000]["update"] is None
