@@ -97,11 +97,11 @@ jobs:
           echo "78ae1bafda7c81a7602b3f004b8e0b3f79fcd2e518725e0017e5c3b502394d45  baseline.zip" | sha256sum -c -
           unzip -q baseline.zip -d baseline
           jq -e '.candidate_physics_gate_passed == true' candidate/chassis_audit.json
-          python -m scripts.audit_gazebo_texture_candidate --baseline baseline --candidate candidate --output results
+          python -m scripts.audit_gazebo_texture_candidate --baseline baseline --candidate candidate --output results/texture_audit
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: gazebo-textured-wall-observability
-          path: results/
+          path: results/texture_audit/
           if-no-files-found: warn
           retention-days: 30
