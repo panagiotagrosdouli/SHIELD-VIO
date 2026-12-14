@@ -23,7 +23,7 @@ Visualization Manager:
     - Class: rviz_default_plugins/Map
       Name: Live SLAM occupancy
       Enabled: true
-      Alpha: 0.8
+      Alpha: 0.65
       Color Scheme: map
       Topic:
         Value: /map
@@ -53,13 +53,21 @@ Visualization Manager:
         Durability Policy: Transient Local
         Reliability Policy: Reliable
       Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: SHIELD robot (estimated pose)
+      Enabled: true
+      Topic:
+        Value: /mission/robot_visual
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+      Value: true
     - Class: rviz_default_plugins/TF
       Name: Live robot frames
       Enabled: true
       Show Axes: true
       Show Arrows: true
       Show Names: true
-      Marker Scale: 0.5
+      Marker Scale: 0.25
       Value: true
     - Class: rviz_default_plugins/LaserScan
       Name: LiDAR

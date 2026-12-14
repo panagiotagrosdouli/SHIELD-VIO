@@ -102,6 +102,7 @@ sleep 6
 if [[ "$interactive" == true ]]; then
   start gazebo gz sim -v 3 -r "$out/world.sdf"
   gazebo=${pids[-1]}
+  start visualization /usr/bin/python3 -m shield_vio.ros2.mission_visualization --world "$out/world.sdf"
   start rviz ros2 run rviz2 rviz2 -d "$PWD/assets/simulation/live_mission.rviz" --ros-args -p use_sim_time:=true
   start panel /usr/bin/python3 -m shield_vio.ros2.mission_panel --condition "$condition" --mode "$mode" --frontend "$frontend"
   start mission /usr/bin/python3 -m shield_vio.ros2.mission_nav2 --interactive --output "$out/mission.json"
