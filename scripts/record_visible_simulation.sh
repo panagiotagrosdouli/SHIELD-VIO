@@ -32,6 +32,8 @@ for _ in $(seq 1 200); do
   arrange "SHIELD-VIO | Live simulator" 1150 740 600 325 || true
   if [[ -s "$out/session/mission.json" ]] && /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(not (d.get("mission_started") and d.get("last_readiness",{}).get("lifecycle_active")))' "$out/session/mission.json"; then
     ready=true
+    # Keep several seconds of visible, initialized desktop before the action.
+    sleep 3
     break
   fi
   sleep 1
