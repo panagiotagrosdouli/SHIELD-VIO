@@ -36,7 +36,7 @@ def setup(context):
         ("right/image_rect", value("right_image")),
         ("left/camera_info", value("left_info")),
         ("right/camera_info", value("right_info")),
-        ("odom", external or "/shield_slam/odom"),
+        ("odom", external or value("odom_topic")),
         ("scan", value("scan_topic")),
         ("map", "/map" if flag("navigation_grid") else "/shield_slam/map"),
     ]
@@ -52,6 +52,12 @@ def setup(context):
     }
     nodes = []
     if not external:
+        odom_remaps = remaps.copy()
+        prefix = value("odom_input_prefix").rstrip("/")
+        if prefix:
+            odom_remaps = [(k, prefix + "/" + k) if k in (
+                "left/image_rect", "right/image_rect", "left/camera_info", "right/camera_info"
+            ) else (k, v) for k, v in remaps]
         nodes.append(Node(
             package="rtabmap_odom", executable="stereo_odometry",
             namespace="shield_slam", name="stereo_odometry", output="screen",
@@ -59,7 +65,7 @@ def setup(context):
                 "odom_frame_id": value("odom_frame"), "qos": qos,
                 "publish_tf": True,
                 "wait_imu_to_init": False,
-            }], remappings=remaps,
+            }], remappings=odom_remaps,
         ))
     nodes.append(Node(
         package="rtabmap_slam", executable="rtabmap",
@@ -95,7 +101,8 @@ def generate_launch_description():
         "left_image": "/stereo/left/image_rect", "right_image": "/stereo/right/image_rect",
         "left_info": "/stereo/left/camera_info", "right_info": "/stereo/right/camera_info",
         "base_frame": "base_link", "odom_frame": "odom", "map_frame": "map",
-        "external_odom": "", "approx_sync": "false", "sensor_qos": "2",
+        "external_odom": "", "odom_topic": "/shield_slam/odom",
+        "odom_input_prefix": "", "approx_sync": "false", "sensor_qos": "2",
         "use_sim_time": "false", "viz": "false",
         "navigation_grid": "false", "scan_topic": "/mission/scan",
     }

@@ -221,3 +221,38 @@ bash scripts/run_live_vio_mission.sh fault shield results/mission-fault-shield /
 For the full comparison use GitHub Actions. Failures are retained; do not
 interpret merged source as verified execution. Thresholds, rig intrinsics and
 startup observability need independent runtime validation.
+
+## Interactive Gazebo / RViz / operator panel
+
+Ubuntu 24.04 desktop with ROS 2 Jazzy apt sources, isolated ROS domain and no
+physical robot drivers. Install the stereo frontend and GUI dependencies:
+```bash
+bash scripts/install_live_simulation.sh stereo
+bash scripts/run_live_vio_mission.sh manual shield results/gui-stereo - --interactive --stereo
+```
+For the full native OpenVINS frontend:
+```bash
+bash scripts/install_live_simulation.sh openvins "$HOME/shield_openvins_ws"
+bash scripts/run_live_vio_mission.sh manual shield results/gui-vio "$HOME/shield_openvins_ws" --interactive
+```
+Use a fresh output directory for each run. Stereo mode uses upstream RTAB-Map
+visual odometry only, not IMU fusion; OpenVINS mode is separate and explicit.
+The same graph gate, Nav2 and simulator-only supervisor are used in both.
+Gazebo opens the actual 3D world, RViz displays the live grid, costmaps, camera,
+scan, path and TF, and the Tk panel shows observed estimator/SLAM status.
+After the panel reports Ready, use the Nav2 Goal tool in RViz to set a goal
+in mapped free space. No automated goals are sent in interactive mode.
+The manual fault condition permits source-time-bounded camera blackout
+(5 simulated seconds) and gyro bias (10 simulated seconds), and clear fault.
+Gyro bias is not fused by the stereo frontend. The scheduled clean/fault
+comparison ignores manual fault messages and disables operator controls.
+HOLD / Release controls are experimental supervisory commands, not physical
+emergency stops. Closing a GUI or interrupting the runner ends the session.
+Evidence and logs are stored under the requested directory. A missing map or
+not-ready session is a failure, not evidence of successful navigation.
+
+The separate [GUI workflow](../../.github/workflows/interactive-simulation-gui.yml)
+runs the actual Gazebo, RViz and operator panel under Xvfb with the stereo
+frontend; captures the real desktop and window tree; and checks live readiness.
+Screenshots taken before readiness or on failure are diagnostic only.
+It does not establish successful full OpenVINS fusion or manual goal execution.

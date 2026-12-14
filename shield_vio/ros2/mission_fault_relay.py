@@ -5,18 +5,19 @@ import csv
 from pathlib import Path
 
 from shield_vio.ros2.mission_policy import fault_at, obstacle_target
+from shield_vio.ros2.interactive_policy import ManualFault
 
 
 def main():
     import rclpy
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import CameraInfo, Image, Imu, LaserScan
-    from std_msgs.msg import Float64, UInt64
+    from std_msgs.msg import Float64, UInt64, String
     from geometry_msgs.msg import TransformStamped
     from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster
 
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--condition", choices=("clean", "fault"), required=True)
+    p.add_argument("--condition", choices=("clean", "fault", "manual"), required=True)
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -27,6 +28,15 @@ def main():
     node = rclpy.create_node("mission_fault_relay")
     start = None
     target = None
+    manual = ManualFault()
+    newest = -1
+    fault_status = node.create_publisher(String, "/mission/fault_state", 10)
+
+    def request(msg):
+        if args.condition == "manual" and start is not None and newest >= start:
+            manual.request(msg.data, newest)
+
+    node.create_subscription(String, "/mission/manual_fault", request, 10)
     obstacle = node.create_publisher(Float64, "/shield_lab/obstacle_target", 10)
     tf = StaticTransformBroadcaster(node)
     transform = TransformStamped()
@@ -43,7 +53,12 @@ def main():
     def phase(msg):
         stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
         elapsed = (stamp - start) / 1e9 if start is not None else -1
-        return stamp, elapsed, fault_at(elapsed) if args.condition == "fault" else "none"
+        nonlocal newest
+        newest = max(newest, stamp)
+        fault = fault_at(elapsed) if args.condition == "fault" else "none"
+        if args.condition == "manual":
+            fault = manual.active(stamp)
+        return stamp, elapsed, fault
 
     for side in ("left", "right"):
         image_pub = node.create_publisher(Image, f"/mission/{side}/image_rect", 10)
@@ -70,6 +85,8 @@ def main():
             msg = copy.deepcopy(msg)
             msg.angular_velocity.z += .12
         imu_pub.publish(msg)
+        if stamp % 100_000_000 < 5_000_000:
+            fault_status.publish(String(data=fault))
         writer.writerow([stamp, "imu", fault if fault == "gyro_bias" else "none"])
         if start is not None:
             desired = obstacle_target(elapsed)

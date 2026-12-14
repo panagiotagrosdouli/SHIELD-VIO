@@ -21,11 +21,12 @@ def main():
     from nav_msgs.msg import Odometry
     from rtabmap_msgs.msg import Info
     from sensor_msgs.msg import CameraInfo, Image, Imu, LaserScan
-    from std_msgs.msg import String
+    from std_msgs.msg import String, Bool
 
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--mode", choices=("shield", "baseline"), required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--operator-controls", action="store_true")
     args = p.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     stream = args.output.open("w", newline="")
@@ -40,6 +41,14 @@ def main():
     sim = node.create_publisher(Twist, "/shield_lab/gz_cmd_vel", 1)
     status = node.create_publisher(String, "/mission/supervisor_state", 10)
     recent = {}
+    manual_hold = False
+
+    def hold(msg):
+        nonlocal manual_hold
+        manual_hold = msg.data
+
+    if args.operator_controls:
+        node.create_subscription(Bool, "/mission/operator_hold", hold, 10)
     last_sim_time = -1
     last_clock_wall = time.monotonic()
     seen = {}
@@ -151,6 +160,9 @@ def main():
         graph_allowed = sensor_ok and score < .8
         requested = command if now-cmd_wall <= .25 else None
         v, w, state = policy.step(now, requested, scan_ok, sensor_ok, map_ok, score)
+        if manual_hold:
+            v, w, state = 0., 0., "OPERATOR_HOLD"
+            policy.healthy_since = None
         msg = Twist()
         msg.linear.x, msg.angular.z = v, w
         sim.publish(msg)

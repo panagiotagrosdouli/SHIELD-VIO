@@ -1,0 +1,63 @@
+name: Interactive Gazebo and RViz GUI evidence
+on:
+  pull_request:
+    paths:
+      - 'assets/simulation/live_mission.rviz'
+      - 'scripts/run_live_vio_mission.sh'
+      - 'shield_vio/ros2/mission_*'
+      - '.github/workflows/interactive-simulation-gui.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gui:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git python3-opencv python3-numpy python3-yaml python3-pil python3-tk python3-pytest ros-jazzy-rviz2 ros-jazzy-rtabmap-ros ros-jazzy-nav2-bringup ros-jazzy-navigation2 ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge libegl-mesa0 libgl1-mesa-dri xvfb xauth x11-utils imagemagick
+      - run: |
+          bash -n scripts/run_live_vio_mission.sh scripts/install_live_simulation.sh
+          /usr/bin/python3 -m pytest -q tests/test_interactive_policy.py
+      - name: Capture actual desktop windows and require live readiness
+        run: |
+          mkdir -p results/gui
+          export LIBGL_ALWAYS_SOFTWARE=1 QT_X11_NO_MITSHM=1
+          xvfb-run -a -s '-screen 0 1920x1080x24' bash -c '
+            set -eo pipefail
+            out="$PWD/results/gui"
+            bash scripts/run_live_vio_mission.sh manual shield "$out/session" - --interactive --stereo > "$out/session.log" 2>&1 &
+            runner=$!
+            cleanup() { kill -TERM "$runner" 2>/dev/null || true; wait "$runner" 2>/dev/null || true; }
+            trap cleanup EXIT
+            ready=false
+            for _ in $(seq 1 240); do
+              if ! kill -0 "$runner" 2>/dev/null; then break; fi
+              if [[ -s "$out/session/mission.json" ]] && /usr/bin/python3 -c "import json,sys; assert json.load(open(sys.argv[1])).get(\"mission_started\")" "$out/session/mission.json"; then
+                ready=true; break
+              fi
+              sleep 1
+            done
+            xwininfo -root -tree > "$out/window-tree.txt" || true
+            import -window root "$out/desktop.png" || true
+            grep -i "Gazebo" "$out/window-tree.txt"
+            grep -i "rviz" "$out/window-tree.txt"
+            grep -F "SHIELD-VIO | Live simulator" "$out/window-tree.txt"
+            test -s "$out/desktop.png"
+            test "$ready" = true
+          '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-gazebo-rviz-desktop
+          path: results/gui/
+          if-no-files-found: warn
+          retention-days: 30

@@ -22,6 +22,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--deadline", type=float, default=240.)
+    p.add_argument("--interactive", action="store_true", help="announce readiness, never send goals")
     args = p.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     rclpy.init()
@@ -45,7 +46,7 @@ def main():
     node.create_subscription(OccupancyGrid, "/map", grid,
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     node.create_subscription(String, "/mission/supervisor_state", supervisor, 10)
-    result = {"goal_count": 8, "goals": [], "mission_started": False, "confirmatory": False}
+    result = {"interactive": args.interactive, "goal_count": 0 if args.interactive else 8, "goals": [], "mission_started": False, "confirmatory": False}
     active = None
 
     def now():
@@ -81,6 +82,17 @@ def main():
         start = now()
         result.update(mission_started=True, start_ns=start, map_origin=[x0,y0,yaw])
         start_pub.publish(UInt64(data=start))
+        if args.interactive:
+            result["ready_ns"] = start
+            args.output.write_text(json.dumps(result, indent=2)+"\n")
+            print("READY: use RViz Navigation2 panel to send goals", flush=True)
+            next_announce = 0.
+            while rclpy.ok():
+                rclpy.spin_once(node, timeout_sec=.2)
+                if time.monotonic() >= next_announce:
+                    start_pub.publish(UInt64(data=start))
+                    next_announce = time.monotonic()+1.
+            return
         sim_end = start + int(args.deadline*1e9)
         wall_end = time.monotonic()+900
         # Two circuits including explicit revisits. Goals are not simulator truth.
@@ -131,6 +143,9 @@ def main():
             if not record["succeeded"]:
                 break
         result["end_ns"] = now()
+    except KeyboardInterrupt:
+        if not args.interactive:
+            result["error"] = "interrupted"
     except Exception as exc:
         result["error"] = str(exc)
     finally:
@@ -141,7 +156,7 @@ def main():
             except Exception:
                 pass
         result["completed_goals"] = sum(x["succeeded"] for x in result["goals"])
-        result["mission_complete"] = result["completed_goals"] == result["goal_count"]
+        result["mission_complete"] = not args.interactive and result["completed_goals"] == result["goal_count"]
         args.output.write_text(json.dumps(result,indent=2)+"\n")
         print(json.dumps(result,indent=2),flush=True)
         node.destroy_node()
