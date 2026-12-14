@@ -38,8 +38,9 @@ jobs:
         run: |
           set -euo pipefail
           python -m scripts.preflight_mh01_stereo_source --work-dir data/mh01 --output results/stereo
+          mv data/mh01/asl data/mh01/MH_01_easy
           cp data/selection.json results/stereo/episode_selection.json
-          cp data/mh01/asl/development_acquisition_receipt.json results/stereo/
+          cp data/mh01/MH_01_easy/development_acquisition_receipt.json results/stereo/
           jq '.sensor_only_bag' results/stereo/mh01_stereo_source_preflight.json > results/stereo/clean_bag_receipt.json
           mv data/mh01/clean.bag data/clean.bag
           rm data/mh01/MH_01_easy.bag
@@ -137,8 +138,8 @@ jobs:
           set -euo pipefail
           root=results/stereo/clean
           python -m scripts.import_openvins_run --estimate "$root/raw/state_estimate.txt" \
-            --deviation "$root/raw/state_deviation.txt" --sequence-root data/mh01/asl --output "$root/imported"
-          python -m scripts.build_public_v2_canonical --run-dir "$root/imported" --sequence-root data/mh01/asl \
+            --deviation "$root/raw/state_deviation.txt" --sequence-root data/mh01/MH_01_easy --output "$root/imported"
+          python -m scripts.build_public_v2_canonical --run-dir "$root/imported" --sequence-root data/mh01/MH_01_easy \
             --output "$root/canonical_v3" --dataset euroc --sequence MH_01_easy --estimator openvins \
             --split train --failure-config configs/paper/failure_primary_v3.yaml --degradation-condition clean --seed 0
           python -m scripts.plan_mh01_shifted_pilot --zip data/repeatability.zip --fresh-root results/stereo \
@@ -147,7 +148,7 @@ jobs:
         run: |
           set -euo pipefail
           selection=results/stereo/episode_selection.json
-          python -m scripts.materialize_euroc_degradation data/mh01/asl \
+          python -m scripts.materialize_euroc_degradation data/mh01/MH_01_easy \
             --output data/noise/MH_01_easy --kind "$(jq -r '.episode.kind' "$selection")" \
             --start-s "$(jq -r '.episode.start_s' "$selection")" --duration-s "$(jq -r '.episode.duration_s' "$selection")" \
             --severity "$(jq -r '.episode.severity' "$selection")" --seed "$(jq -r '.episode.seed' "$selection")"
