@@ -1,0 +1,73 @@
+name: Gazebo supported chassis moving stereo IMU
+on:
+  pull_request:
+    paths:
+      - 'scripts/build_gazebo_stable_world.py'
+      - 'scripts/audit_gazebo_chassis_stability.py'
+      - 'tests/test_gazebo_chassis_stability.py'
+      - '.github/workflows/gazebo-stable-chassis.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl unzip python3-pytest python3-numpy python3-pil ros-jazzy-rclpy ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge ros-jazzy-sensor-msgs ros-jazzy-tf2-msgs libegl-mesa0 libgl1-mesa-dri
+      - name: Fetch immutable original capture for physical audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16729633391/zip" -o original.zip
+          echo "392f04a1d58785bd56f4e58b30c2c325abbc971a932baa1ddf26c7547f2bf21b  original.zip" | sha256sum -c -
+          unzip -q original.zip -d original
+      - run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          export PYTHONPATH="$PWD:$PYTHONPATH"
+          export ROS_DOMAIN_ID=77
+          export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          export GZ_PARTITION=shield_stable_ci
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export EGL_PLATFORM=surfaceless
+          /usr/bin/python3 -m pytest -q tests/test_gazebo_chassis_stability.py
+          /usr/bin/python3 -m scripts.build_gazebo_stable_world --output generated/sensor_lab.sdf
+          DISPLAY= gz sim -v 3 -s -r --headless-rendering generated/sensor_lab.sdf > gazebo.log 2>&1 &
+          gzpid=$!
+          ros2 run ros_gz_bridge parameter_bridge \
+            '/shield_lab/left/image@sensor_msgs/msg/Image[gz.msgs.Image' \
+            '/shield_lab/right/image@sensor_msgs/msg/Image[gz.msgs.Image' \
+            '/shield_lab/left/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo' \
+            '/shield_lab/right/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo' \
+            '/shield_lab/imu@sensor_msgs/msg/Imu[gz.msgs.IMU' \
+            '/model/shield_lab_robot/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V' \
+            '/shield_lab/gz_cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist' > bridge.log 2>&1 &
+          bridgepid=$!
+          trap 'kill "$gzpid" "$bridgepid" 2>/dev/null || true' EXIT
+          /usr/bin/python3 -m scripts.capture_gazebo_moving_vio --output capture 2>&1 | tee capture.log
+      - name: Audit tilt and acceleration against fixed physical bounds
+        run: /usr/bin/python3 -m scripts.audit_gazebo_chassis_stability --original original/capture --candidate capture --output chassis_audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gazebo-supported-chassis-capture
+          path: |
+            generated/
+            capture/
+            gazebo.log
+            bridge.log
+            capture.log
+            chassis_audit.json
+          if-no-files-found: warn
+          retention-days: 30
