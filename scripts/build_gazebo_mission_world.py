@@ -7,7 +7,7 @@ from pathlib import Path
 from scripts.build_gazebo_stable_world import stable_world
 
 
-def build(base, output):
+def build(base, output, seed=1729):
     stable_world(base, output)
     tree = ET.parse(output)
     world = tree.getroot().find("world")
@@ -26,7 +26,7 @@ def build(base, output):
       <min_angle>-3.14159265</min_angle><max_angle>3.14159265</max_angle>
       </horizontal></scan><range><min>0.08</min><max>12</max><resolution>0.01</resolution></range></lidar>
     </sensor>"""))
-    rng = random.Random(1729)
+    rng = random.Random(seed)
     for index, (x, y, yaw) in enumerate(((3, -2, 0), (3, 5, 0), (-2, 1.5, 1.57079632679),
                                           (8, 1.5, 1.57079632679))):
         length = 10 if index < 2 else 7
@@ -61,6 +61,12 @@ def build(base, output):
       <joint name="slide" type="prismatic"><parent>anchor</parent><child>block</child>
         <axis><xyz>0 1 0</xyz><limit><lower>-2.2</lower><upper>1.5</upper><effort>30</effort><velocity>0.3</velocity></limit></axis>
       </joint>
+      <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+        <publish_link_pose>true</publish_link_pose><publish_sensor_pose>false</publish_sensor_pose>
+        <publish_visual_pose>false</publish_visual_pose><publish_collision_pose>false</publish_collision_pose>
+        <publish_model_pose>false</publish_model_pose><publish_nested_model_pose>false</publish_nested_model_pose>
+        <use_pose_vector_msg>true</use_pose_vector_msg><update_frequency>20</update_frequency>
+      </plugin>
       <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
         <joint_name>slide</joint_name><topic>/shield_lab/obstacle_target</topic><p_gain>8</p_gain><i_gain>0</i_gain><d_gain>1</d_gain><cmd_max>15</cmd_max><cmd_min>-15</cmd_min>
       </plugin>
@@ -73,5 +79,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--base", type=Path, default=Path("assets/simulation/shield_lab_robot.sdf"))
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--seed", type=int, default=1729, help="appearance seed, not physics seed")
     a = p.parse_args()
-    build(a.base, a.output)
+    build(a.base, a.output, seed=a.seed)

@@ -33,6 +33,13 @@ jobs:
           run-id: 49263764641
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/nav2
+      - name: Download successful autonomous navigation recording
+        uses: actions/download-artifact@v4
+        with:
+          name: ros2-live-simulation-video
+          run-id: 49264479045
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/autonomous
       - name: Create GIF excerpts from original video frames
         run: |
           set -euo pipefail
@@ -42,15 +49,18 @@ jobs:
           mkdir -p "$media"
           cp "$RUNNER_TEMP/desktop/ros2-simulation.mp4" "$media/ros2-desktop.mp4"
           cp "$RUNNER_TEMP/nav2/ros2-simulation.mp4" "$media/ros2-nav2.mp4"
-          for name in desktop nav2; do
+          cp "$RUNNER_TEMP/autonomous/ros2-simulation.mp4" "$media/ros2-autonomous.mp4"
+          cp "$RUNNER_TEMP/autonomous/navigation_evidence.json" "$media/autonomous-navigation-evidence.json"
+          for name in desktop nav2 autonomous; do
             offset=20
             if [[ "$name" == nav2 ]]; then offset=55; fi
+            if [[ "$name" == autonomous ]]; then offset=28; fi
             ffprobe -v error -show_entries format=duration,size -of json "$media/ros2-$name.mp4" > "$media/ros2-$name-metadata.json"
             ffmpeg -hide_banner -loglevel error -y -ss "$offset" -i "$media/ros2-$name.mp4" -t 10 -vf 'fps=5,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer' "$media/ros2-$name-preview.gif"
           done
           cp "$RUNNER_TEMP/nav2/navigation_evidence.json" "$media/nav2-navigation-evidence.json"
           (cd "$media" && sha256sum *.mp4 *.gif > SHA256SUMS)
-          printf '%s\n' '# Actual ROS 2 simulation recordings' '' 'Diagnostic only: desktop readiness timeout; Nav2 goal deadline with zero displacement.' '' 'Source runs: 49262797168 and 49263764641. GIFs are direct excerpts of original desktop captures.' > "$media/README.md"
+          printf '%s\n' '# Actual ROS 2 simulation recordings' '' 'Desktop and earlier Nav2 videos are diagnostic. The autonomous video passed the goal, displacement and mapping checks.' '' 'Source runs: 49262797168, 49263764641 and 49264479045. GIFs are direct excerpts of original desktop captures.' > "$media/README.md"
       - name: Publish stable media branch
         run: |
           set -euo pipefail
@@ -63,7 +73,7 @@ jobs:
             git switch --orphan simulation-media
           fi
           cp "$RUNNER_TEMP/simulation-media/"* .
-          git add -- ros2-desktop.mp4 ros2-nav2.mp4 ros2-desktop-preview.gif ros2-nav2-preview.gif ros2-desktop-metadata.json ros2-nav2-metadata.json nav2-navigation-evidence.json SHA256SUMS README.md
+          git add -- ros2-autonomous.mp4 ros2-autonomous-preview.gif ros2-autonomous-metadata.json autonomous-navigation-evidence.json ros2-desktop.mp4 ros2-nav2.mp4 ros2-desktop-preview.gif ros2-nav2-preview.gif ros2-desktop-metadata.json ros2-nav2-metadata.json nav2-navigation-evidence.json SHA256SUMS README.md
           if ! git diff --cached --quiet; then
             git commit -m "Publish actual Gazebo and RViz2 diagnostic recordings"
             git push origin HEAD:simulation-media

@@ -6,6 +6,9 @@ from pathlib import Path
 
 import numpy as np
 
+from scripts.audit_rtabmap_db import audit as audit_db
+from scripts.mission_fault_evidence import fault_evidence, obstacle_evidence
+
 
 def rows(p):
     with p.open() as f:
@@ -49,8 +52,13 @@ def evaluate(root):
     m=json.loads((root/"mission.json").read_text())
     out={"mission_started":m["mission_started"],"completed_goals":m["completed_goals"],
          "goal_count":m["goal_count"],"mission_complete":m["mission_complete"],
-         "confirmatory":False}
+         "confirmatory":False,
+         "appearance_seed":int((root/"appearance_seed.txt").read_text())}
     if not m["mission_started"] or "end_ns" not in m:
+        # Preserve evidence even when initialization fails; no missing data treated as zero error.
+        for name, file in (("fused_odom_evidence","vio_adapter.json"),("slam_evidence","slam/summary.json")):
+            if (root/file).is_file():
+                out[name]=json.loads((root/file).read_text())
         return out | {"observability":"mission_not_started"}
     start,end=m["start_ns"],m["end_ns"]
     ot,op,orr=poses(rows(root/"slam/odom.csv"))
@@ -89,6 +97,10 @@ def evaluate(root):
         supported+=dt
         unsafe+=dt*(moving and e>.5)
     fault_rows=rows(root/"faults.csv")
+    fault_report=fault_evidence(fault_rows,list(series.values()),start,end)
+    obstacle_report=obstacle_evidence(rows(root/"evaluation_only/obstacle.csv"),start,end)
+    database=audit_db(root/"map.db")
+    vio=json.loads((root/"vio_adapter.json").read_text())
     graph=json.loads((root/"slam/summary.json").read_text())
     total=(end-start)/1e9
     return out | {"observability":"observed" if supported else "no_shared_support",
@@ -100,6 +112,8 @@ def evaluate(root):
                   "faulted_camera_messages":sum(x["applied_fault"]=="camera_blackout" for x in fault_rows),
                   "faulted_imu_messages":sum(x["applied_fault"]=="gyro_bias" for x in fault_rows),
                   "reported_loop_pairs":graph["reported_unique_loop_pairs"],
+                  "database_audit":database,"fault_evidence":fault_report,"dynamic_obstacle":obstacle_report,
+                  "fused_odom_evidence":vio,
                   "graph_nodes":graph["graph_nodes"],"mapping_observed":graph["mapping_observed"],
                   "truth_is_evaluation_only":True,"risk_is_calibrated_probability":False}
 
@@ -110,13 +124,17 @@ def compare(cases):
         a,b=cases.get(condition+"_baseline"),cases.get(condition+"_shield")
         if not a or not b:
             continue
-        matched=(a.get("mission_complete") and b.get("mission_complete") and
+        matched=(a.get("appearance_seed")==b.get("appearance_seed") and
+                 a.get("mission_complete") and b.get("mission_complete") and
                  all(x.get("observability")=="observed" and
                      x.get("supported_seconds",0)>=.9*x.get("mission_sim_seconds",1) for x in (a,b)))
         if condition=="fault":
             matched=matched and all(x.get("faulted_camera_messages",0)>0 and
-                                    x.get("faulted_imu_messages",0)>0 for x in (a,b))
+                                    x.get("faulted_imu_messages",0)>0 and x.get("fault_evidence",{}).get("delivery_verified") for x in (a,b))
         pairs[condition]={"matched_completion_and_observability":bool(matched),
+                          "completed_goals_baseline":a.get("completed_goals"),
+                          "completed_goals_shield":b.get("completed_goals"),
+                          "paired_appearance_seed":a.get("appearance_seed") if a.get("appearance_seed")==b.get("appearance_seed") else None,
                           "unsafe_motion_difference_shield_minus_baseline_s":
                           (b["observed_unsafe_motion_seconds"]-a["observed_unsafe_motion_seconds"]
                            if matched else None)}
@@ -139,9 +157,13 @@ def main():
     report=compare(cases)
     (a.root/"comparison.json").write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2))
-    if (not all(x.get("mission_complete") and x.get("mapping_observed") for x in cases.values())
+    if (not all(x.get("mission_complete") and x.get("mapping_observed")
+                and x.get("fused_odom_evidence",{}).get("accepted",0)>0
+                and x.get("dynamic_obstacle",{}).get("motion_observed")
+                and x.get("database_audit",{}).get("database_integrity_ok") for x in cases.values())
             or not all(x["matched_completion_and_observability"] for x in report["paired_comparison"].values())
-            or not all(cases.get("clean_"+mode, {}).get("reported_loop_pairs",0)>0
+            or not cases.get("fault_shield",{}).get("fault_evidence",{}).get("camera_hold_and_resume_verified")
+            or not all(cases.get("clean_"+mode, {}).get("database_audit",{}).get("global_loop_observed")
                        for mode in ("baseline","shield"))):
         raise SystemExit(1)
 

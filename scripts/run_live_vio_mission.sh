@@ -32,11 +32,14 @@ export ROS_LOG_DIR="$out/ros_logs"
 # A private ROS domain is not a physical safety barrier. Abort on pre-existing nodes.
 ros2 daemon stop >/dev/null 2>&1 || true
 if [[ -n "$(ros2 node list --no-daemon)" ]]; then echo "ROS domain not empty"; exit 1; fi
-/usr/bin/python3 -m scripts.build_gazebo_mission_world --output "$out/world.sdf"
+appearance_seed="${SHIELD_MISSION_SEED:-1729}"
+/usr/bin/python3 -m scripts.build_gazebo_mission_world --output "$out/world.sdf" --seed "$appearance_seed"
+printf '%s\n' "$appearance_seed" > "$out/appearance_seed.txt"
 if [[ "$frontend" == openvins ]]; then
   /usr/bin/python3 -m scripts.configure_live_openvins --world "$out/world.sdf" \
     --template "$ws/src/open_vins/config/euroc_mav" --output "$out/openvins"
   git -C "$ws/src/open_vins" rev-parse HEAD > "$out/openvins_revision.txt"
+  git -C "$ws/src/open_vins" diff HEAD > "$out/openvins_runtime.patch"
 fi
 printf "%s\n" "$frontend" > "$out/frontend.txt"
 /usr/bin/python3 -m scripts.configure_mission_nav2 \
@@ -78,7 +81,7 @@ slam=${pids[-1]}
 if [[ "$frontend" == openvins ]]; then
   start openvins ros2 launch "$launch_root/live_openvins.launch.py" \
     config:="$out/openvins/config/estimator_config.yaml"
-  start vio_adapter /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter
+  start vio_adapter /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter --output "$out/vio_adapter.json"
 fi
 start stereo_bridge /usr/bin/python3 -m shield_vio.ros2.gazebo_stereo_bridge --world "$out/world.sdf" --imu-origin
 start faults /usr/bin/python3 -m shield_vio.ros2.mission_fault_relay --condition "$condition" --output "$out/faults.csv"
@@ -88,7 +91,7 @@ start supervisor /usr/bin/python3 -m shield_vio.ros2.mission_supervisor --mode "
 supervisor=${pids[-1]}
 start evidence /usr/bin/python3 -m shield_vio.ros2.slam_evidence --output "$out/slam" --odom-topic /mission/odom --grid-topic /map --min-nodes 3 --duration "$([[ "$interactive" == true ]] && echo 28800 || echo 1800)"
 evidence=${pids[-1]}
-start truth /usr/bin/python3 -m shield_vio.ros2.mission_truth --output "$out/evaluation_only/truth.csv"
+start truth /usr/bin/python3 -m shield_vio.ros2.mission_truth --output "$out/evaluation_only/truth.csv" --obstacle-output "$out/evaluation_only/obstacle.csv"
 truth=${pids[-1]}
 start bridge ros2 run ros_gz_bridge parameter_bridge \
   '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock' \
@@ -99,6 +102,7 @@ start bridge ros2 run ros_gz_bridge parameter_bridge \
   '/shield_lab/imu@sensor_msgs/msg/Imu[gz.msgs.IMU' \
   '/shield_lab/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan' \
   '/model/shield_lab_robot/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V' \
+  '/model/crossing_obstacle/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V' \
   '/shield_lab/gz_cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist' \
   '/shield_lab/obstacle_target@std_msgs/msg/Float64]gz.msgs.Double'
 start nav2 ros2 launch nav2_bringup navigation_launch.py use_sim_time:=true \

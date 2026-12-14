@@ -7,6 +7,7 @@ on:
       - 'shield_vio/ros2/slam_evidence.py'
       - 'scripts/evaluate_ros2_slam.py'
       - 'scripts/ros2_process_control.sh'
+      - 'scripts/audit_rtabmap_db.py'
       - '.github/workflows/ros2-real-stereo-slam.yml'
   workflow_dispatch:
 permissions:
@@ -44,8 +45,7 @@ jobs:
           /usr/bin/python3 -m pytest -q tests/test_ros2_slam_calibration.py tests/test_ros2_slam_evidence.py tests/test_ros2_slam_metrics.py
           ros2 interface show rtabmap_msgs/msg/Info
           ros2 interface show rtabmap_msgs/msg/MapGraph
-          source scripts/ros2_process_control.sh
-          setsid ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" --show-args
+          ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" --show-args
       - name: Acquire registered stereo development sequence (no held-out input)
         run: |
           /tmp/acquisition/bin/python -m scripts.acquire_euroc_development --sequence "$SEQUENCE" --stereo \
@@ -60,7 +60,8 @@ jobs:
           out="$PWD/results/ros2-slam"
           db="$out/map.db"
           mkdir -p "$out"
-          ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" use_sim_time:=true database:="$db" > "$out/slam.log" 2>&1 &
+          source scripts/ros2_process_control.sh
+          setsid ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" use_sim_time:=true database:="$db" > "$out/slam.log" 2>&1 &
           slam=$!
           evidence=""
           cleanup() {
@@ -90,6 +91,7 @@ jobs:
           trap - EXIT
           test -s "$db"
           /usr/bin/python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute("PRAGMA integrity_check").fetchone()==("ok",)' "$db"
+          /usr/bin/python3 -m scripts.audit_rtabmap_db --database "$db" --output "$out/database_audit.json" --require-global-loop
           /usr/bin/python3 -m scripts.evaluate_ros2_slam --sequence "data/euroc/$SEQUENCE" --evidence "$out/evidence" --output "$out/accuracy.json"
           exit "$status"
       - name: Retain database and evidence even on failure

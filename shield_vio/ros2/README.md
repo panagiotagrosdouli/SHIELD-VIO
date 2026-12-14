@@ -343,3 +343,29 @@ Use a new output:=/absolute/path for each run. ROS_DOMAIN_ID=83, localhost
 communication, and a private Gazebo partition are enforced by the runner.
 The package does not start physical robot drivers. Native package discovery
 and live ROS graph are separate checks from successful navigation.
+
+### OpenVINS corrected-state runtime repair
+Actual matched artifact 16739338196 shows successful static initialization,
+2,835 synchronized stereo pairs in clean/baseline, IMU callbacks and ZUPT
+updates, but zero accepted odometry and no map. The pinned ROS2 upstream
+patch now exports the camera-corrected fused filter pose, pose covariance and
+body-frame filter velocity on shield_fused_odom, with serialized updates.
+Angular rate is a causal difference of corrected rotations, with unknown
+angular covariance marked large; no ground truth or stereo fallback is used.
+Adapter logs distinguish corrected, propagated and pose messages and rejection
+causes. The 60 ms graph fusion bound is for scan/odometry association only;
+stereo_sync remains exact. New runtime validation remains required.
+
+### Stronger exploratory mission evidence
+The independent SQLite audit of real EuRoC artifact 16738996957 found an intact
+150-node RTAB-Map database with 20 global and 10 local spatial closure
+constraints (distinct undirected links). The run failed to export optimized
+trajectory CSV; accuracy remains unvalidated. Fix the separate shell-step
+helper sourcing and checkpoint live graph evidence every two seconds.
+Matched simulation now additionally records actual moving obstacle link poses,
+raw versus injected sensor values, and measured camera-fault hold/resume
+latency. Recovery here means renewed healthy command execution, not proven
+global relocalization. Require observed obstacle motion, fused-state messages,
+intact databases, clean-arm global loop constraints, paired fault delivery and
+camera hold/resume. These are exploratory engineering gates, not statistical
+proof of superiority or the frozen paper protocol.

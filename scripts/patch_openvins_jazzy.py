@@ -1,4 +1,4 @@
-"""Apply a small, auditable ROS 2 Jazzy include migration to the pinned checkout."""
+"""Auditable ROS 2 Jazzy migration and corrected-state export on the pinned checkout."""
 import argparse
 import subprocess
 from pathlib import Path
@@ -15,13 +15,68 @@ REPLACEMENTS = {
     "message_filters/sync_policies/approximate_time.h": "message_filters/sync_policies/approximate_time.hpp",
     "message_filters/time_synchronizer.h": "message_filters/time_synchronizer.hpp",
 }
-FILES = ("ov_msckf/src/ros/ROS2Visualizer.h", "ov_msckf/src/ros/ROSVisualizerHelper.h")
+HEADER = "ov_msckf/src/ros/ROS2Visualizer.h"
+CPP = "ov_msckf/src/ros/ROS2Visualizer.cpp"
+MAIN = "ov_msckf/src/run_subscribe_msckf.cpp"
+FILES = (HEADER, "ov_msckf/src/ros/ROSVisualizerHelper.h", CPP, MAIN)
 
 
 def expected(original):
     for old, new in REPLACEMENTS.items():
         original = original.replace(f"#include <{old}>", f"#include <{new}>")
     return original
+
+
+def replace_once(text, old, new):
+    if text.count(old) != 1:
+        raise ValueError("pinned upstream patch anchor changed: " + old)
+    return text.replace(old, new)
+
+
+def runtime_export(filename, source):
+    """Export the camera-corrected filter state, not an independent estimator."""
+    if filename == HEADER:
+        old = "  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_odomimu;"
+        return replace_once(source, old, old + "\n  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_shield_fused_odom;")
+    if filename == CPP:
+        old = '  pub_odomimu = node->create_publisher<nav_msgs::msg::Odometry>("odomimu", 2);'
+        source = replace_once(source, old, old + '\n  pub_shield_fused_odom = node->create_publisher<nav_msgs::msg::Odometry>("shield_fused_odom", 20);')
+        # publish_state() already exports the corrected pose and its covariance.
+        # Export the actual filter velocity in the body frame as well. Angular
+        # velocity is not a filter state; mark it unknown, not zero uncertainty.
+        old = "  pub_poseimu->publish(poseIinM);"
+        new = old + """
+  nav_msgs::msg::Odometry fused;
+  fused.header = poseIinM.header;
+  fused.child_frame_id = "imu";
+  fused.pose = poseIinM.pose;
+  const Eigen::Vector3d body_v = state->_imu->Rot() * state->_imu->vel();
+  fused.twist.twist.linear.x = body_v(0);
+  fused.twist.twist.linear.y = body_v(1);
+  fused.twist.twist.linear.z = body_v(2);
+  std::vector<std::shared_ptr<Type>> velocity_vars{state->_imu->v()};
+  const Eigen::Matrix3d velocity_cov = state->_imu->Rot() *
+      StateHelper::get_marginal_covariance(state, velocity_vars) * state->_imu->Rot().transpose();
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) {
+      fused.twist.covariance[6*r+c] = velocity_cov(r,c);
+    }
+    fused.twist.covariance[6*(r+3)+(r+3)] = 1e6;
+  }
+  pub_shield_fused_odom->publish(fused);
+"""
+        return replace_once(source, old, new)
+    if filename == MAIN:
+        # The ROS2 IMU callback and detached camera update otherwise share
+        # mutable filter state; use the existing joined-thread execution path.
+        old = "  params.use_multi_threading_subs = true;"
+        return replace_once(source, old, """#if ROS_AVAILABLE == 2
+  params.use_multi_threading_subs = false;
+  params.use_multi_threading_pubs = false;
+#else
+  params.use_multi_threading_subs = true;
+#endif""")
+    return source
 
 
 def patch(repo):
@@ -35,9 +90,10 @@ def patch(repo):
     for filename in FILES:
         path = repo / filename
         source = git("show", f"HEAD:{filename}")
-        target = expected(source)
-        # A previous SHIELD checkout may carry only a subset of these exact migrations.
-        if expected(path.read_text()) != target:
+        migrated = expected(source)
+        target = runtime_export(filename, migrated)
+        # Permit a pristine checkout, the previous header migration, or this exact patch.
+        if expected(path.read_text()) not in (migrated, target):
             raise ValueError("unexpected edits: " + filename)
         path.write_text(target)
     print(git("diff", "HEAD", "--", *FILES))

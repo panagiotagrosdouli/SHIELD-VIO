@@ -32,6 +32,14 @@
 
 ## Live ROS 2 simulation videos
 
+**Verified autonomous stereo-SLAM smoke (2026-12-14):** Nav2 completed a 1 m requested goal; independent Gazebo truth measured 0.921 m displacement, with 11 graph nodes and 460 moving command samples. [Passing CI run](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045) · [original video artifact](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045/artifacts/16738289957).
+
+[![Actual successful autonomous navigation](https://raw.githubusercontent.com/panagiotagrosdouli/SHIELD-VIO/simulation-media/ros2-autonomous-preview.gif)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-autonomous.mp4)
+
+[Full successful navigation MP4](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-autonomous.mp4). This is a stereo-only engineering smoke, not proof of OpenVINS accuracy or protection efficacy.
+
+Real EuRoC MH_02_easy diagnostic artifact [16738996957](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49262083975/artifacts/16738996957) contains an intact RTAB-Map database with 150 stored nodes and 20 global loop constraints; optimized trajectory export failed. See [exploratory mission validation plan](docs/ros2/EXPLORATORY_MISSION_VALIDATION.md).
+
 Actual screen recordings from Gazebo Harmonic, ROS 2 Jazzy, RViz2 and the SHIELD control panel. These are diagnostic runs, not generated animations or validated autonomous navigation.
 
 | Live simulator and SLAM map | Nav2 goal and supervisor feedback |
