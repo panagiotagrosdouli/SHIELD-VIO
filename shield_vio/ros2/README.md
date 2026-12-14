@@ -19,3 +19,122 @@ Official TurtleBot 4 simulator: https://turtlebot.github.io/turtlebot4-user-manu
 ## Gazebo lab wheel test
 
 The self-contained SDF at assets/simulation/shield_lab_robot.sdf is a generic differential-drive research model, not an official TurtleBot 4 model. The Gazebo Harmonic CI test uses the real physics server and ros_gz_bridge, reports wheel odometry during normal, slow, stop, latched and watchdog phases, and never forwards to physical hardware. Synthetic health only; wheel odometry is not independent ground truth. No real camera, IMU, OpenVINS or Nav2 in this smoke. See workflow ros2-gazebo-lab.yml for exact isolated launch. References: https://gazebosim.org/docs/harmonic/ros2_integration/ and https://gazebosim.org/api/sim/8/classgz_1_1sim_1_1systems_1_1DiffDrive.html .
+
+## Real stereo SLAM extension (RTAB-Map, experimental)
+
+This optional read-only path uses the upstream RTAB-Map graph optimizer and
+appearance-based loop closure, not the internal ESKF or a synthetic trajectory.
+No motion command or SHIELD health message is published. This is **stereo visual
+SLAM**, not visual–inertial SLAM unless a separately running, validated external
+VIO frontend supplies odometry. No new performance or safety claim is made.
+
+### Installation (Ubuntu 24.04 / ROS 2 Jazzy)
+
+```bash
+sudo apt install ros-jazzy-rtabmap-ros ros-jazzy-rviz2 python3-opencv python3-numpy python3-yaml
+source /opt/ros/jazzy/setup.bash
+export ROS_DOMAIN_ID=77
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+export PYTHONPATH="$PWD:$PYTHONPATH"
+```
+
+All terminals must use the same environment, from the repository root.
+Use the system Python; do not shadow ROS packages with an unrelated virtualenv.
+Stop other SLAM/TF authorities and physical drivers.
+
+### Run with a real stereo camera or a calibrated ROS bag
+
+The four default inputs are /stereo/{left,right}/image_rect and
+/stereo/{left,right}/camera_info. Remap the launch arguments to your driver.
+The images and CameraInfo must be rectified and exactly timestamp matched;
+right P[3] must encode the metric baseline. Publish calibrated static TF
+base_link → camera optical frames. Start with a new database path.
+
+```bash
+ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" database:=/tmp/shield-run01.db viz:=true
+```
+
+For bag playback add use_sim_time:=true and run ros2 bag play BAG --clock.
+For non-exact timing, approx_sync:=true is available with a requested 15 ms
+maximum interval; audit actual pairing and clock offsets before using it.
+
+### Real EuRoC development replay (stereo visual baseline)
+
+Use a local registered development sequence (e.g. MH_02_easy). No ground truth
+is loaded by the replay, and the original source nanoseconds are preserved.
+The replay uses source T_BS and intrinsics to rectify stereo with OpenCV and
+publish CameraInfo and static body-to-rectified-optical TF. The body frame
+is EuRoC's calibrated body, named base_link for this run; it is not a
+TurtleBot mounting frame. Use a fresh domain and database for each run.
+
+Terminal 1:
+```bash
+ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" use_sim_time:=true database:=/tmp/mh02-slam.db
+```
+
+Terminal 2 (start before replay; choose wall duration longer than replay):
+```bash
+/usr/bin/python3 -m shield_vio.ros2.slam_evidence --output results/slam/mh02 --duration 600 --require-loop
+```
+
+Terminal 3:
+```bash
+/usr/bin/python3 -m shield_vio.ros2.euroc_stereo_replay data/euroc/MH_02_easy --rate 0.5
+```
+
+After replay and evidence capture finish, stop SLAM gracefully to save its
+database. Inspect /shield_slam/mapGraph, /shield_slam/mapPath,
+/shield_slam/cloud_map and /shield_slam/map (when available). In RViz set
+Fixed Frame to map and add PointCloud2, Path, Map and TF displays.
+A 3D cloud is not automatically a valid 2D navigation costmap, especially
+without gravity alignment. Mapping and loop-closure observation are checked
+separately. A missing loop is a failed loop-required run, not fabricated.
+The evidence report counts reported loop pairs (not ground-truth verified
+closures), graph nodes and cloud points (not point accuracy). The graph CSV
+is the last received optimized graph with node stamps when Info was observed;
+online_map_pose is an online estimate, not the final optimized trajectory.
+Keep the database and raw logs. Replay pacing is reconstructed, not original
+arrival timing. IMU is deliberately not consumed in this baseline.
+
+### OpenVINS integration contract
+
+Start OpenVINS independently with its original raw stereo/IMU calibration;
+do not feed the rectified camera messages into an unmodified raw-camera
+calibration. Provide a nav_msgs/Odometry stream stamped at the synchronized
+camera time and expressed in the configured odom frame, with child_frame_id
+equal to base_frame (transform pose and covariance correctly if needed).
+Provide the corresponding odom → base_frame TF from exactly one authority.
+RTAB-Map supplies map → odom; never replace the local continuous odometry
+with graph-corrected jumps. Set external_odom:=/your/vio/odom and use the same
+body frame and clock. The launch then disables RTAB-Map stereo odometry.
+For the evidence recorder set --odom-topic to the same topic.
+This is an external odometry interface, not a live OpenVINS adapter or a
+validated tightly coupled SLAM implementation. No fake health scores are
+generated and the existing command gate remains isolated.
+
+### Saved-map localization
+
+After mapping has exited cleanly, use mode:=localization with its existing
+database (copy the database first to preserve the mapping artifact). The
+launch refuses existing databases in mapping mode and never passes the
+upstream delete-database flag. Relocalization is not an automatic recovery
+or permission to move. The default names are map, odom and base_link;
+do not run another publisher for those transforms in parallel.
+
+### Evidence and next gates
+
+* Keep the development/held-out split frozen. Do not fit risk models on
+  held-out data or count correlated frames as independent experiments.
+* Before accuracy claims, evaluate source-time-matched body positions against
+  independent ground truth with metric SE(3) alignment (no scale correction),
+  ATE, RPE at stated time intervals and coverage; compare raw odometry and the
+  optimized graph on common timestamps. Do not silently fill missing stamps.
+* Inspect loop closures and false matches independently; test repeat visits,
+  low texture, dynamic scenes, IMU degradation and tracking loss. Compare with
+  loop closure disabled under matched input and configuration.
+* ROS Jazzy runtime, real-data graph, live OpenVINS, Gazebo integration,
+  Nav2 routing and physical operation remain separate verification gates.
+  Keep all motors disconnected; retain the existing command-gate isolation.
+
+Upstream: https://github.com/introlab/rtabmap_ros and
+https://index.ros.org/p/rtabmap_launch/ .
