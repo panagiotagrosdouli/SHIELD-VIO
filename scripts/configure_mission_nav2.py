@@ -9,7 +9,8 @@ def build(template, output):
     for name in ("global_costmap", "local_costmap"):
         p = params[name][name]["ros__parameters"]
         p.update({"robot_base_frame": "base_link", "robot_radius": .24,
-                  "footprint": "[]", "track_unknown_space": name == "global_costmap"})
+                  "track_unknown_space": name == "global_costmap"})
+        p.pop("footprint", None)
         p["plugins"] = (["static_layer", "obstacle_layer", "inflation_layer"]
                         if name == "global_costmap" else ["obstacle_layer", "inflation_layer"])
         p["obstacle_layer"] = {"plugin": "nav2_costmap_2d::ObstacleLayer", "enabled": True,
@@ -22,12 +23,16 @@ def build(template, output):
     for name in ("bt_navigator", "velocity_smoother", "controller_server"):
         p = params[name]["ros__parameters"]
         p["odom_topic"] = "/mission/odom"
-    for name in ("controller_server", "behavior_server", "velocity_smoother"):
+    for name in ("controller_server", "behavior_server", "velocity_smoother", "collision_monitor"):
         params[name]["ros__parameters"]["enable_stamped_cmd_vel"] = False
     controller = params["controller_server"]["ros__parameters"]
     controller["progress_checker"]["movement_time_allowance"] = 20.
-    controller["FollowPath"].update({"max_vel_x": .15, "max_speed_xy": .15,
-                                      "max_vel_theta": .5})
+    controller["FollowPath"].update({"vx_max": .15, "vx_min": -.10, "vy_max": 0.,
+                                      "wz_max": .5, "batch_size": 500, "visualize": False})
+    controller["progress_checker"]["required_movement_radius"] = .15
+    collision = params["collision_monitor"]["ros__parameters"]
+    collision["base_frame_id"] = "base_link"
+    collision["scan"]["topic"] = "/mission/scan"
     smoother = params["velocity_smoother"]["ros__parameters"]
     smoother["max_velocity"], smoother["min_velocity"] = [.15, 0., .5], [-.15, 0., -.5]
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -15,6 +15,7 @@ def main():
     from rclpy.action import ActionClient
     from rclpy.qos import QoSProfile, DurabilityPolicy
     from rclpy.time import Time
+    from rclpy.parameter import Parameter
     from std_msgs.msg import UInt64, String
     from tf2_ros import Buffer, TransformListener, TransformException
 
@@ -25,7 +26,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     rclpy.init()
     node = rclpy.create_node("mission_nav2", parameter_overrides=[
-        rclpy.parameter.Parameter("use_sim_time", value=True)])
+        Parameter("use_sim_time", value=True)])
     buffer = Buffer()
     listener = TransformListener(buffer, node)  # noqa: F841
     client = ActionClient(node, NavigateToPose, "/navigate_to_pose")

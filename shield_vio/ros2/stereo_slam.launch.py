@@ -78,6 +78,7 @@ def setup(context):
             "subscribe_scan": flag("navigation_grid"), "qos_scan": qos,
             "Grid/Sensor": "0" if flag("navigation_grid") else "1",
             "Grid/3D": "false" if flag("navigation_grid") else "true",
+            "Grid/RayTracing": "true" if flag("navigation_grid") else "false",
             "Reg/Force3DoF": "true" if flag("navigation_grid") else "false",
             "RGBD/LinearUpdate": "0.10", "RGBD/AngularUpdate": "0.10",
         }], remappings=remaps,

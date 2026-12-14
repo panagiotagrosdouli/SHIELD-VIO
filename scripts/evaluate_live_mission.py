@@ -139,7 +139,10 @@ def main():
     report=compare(cases)
     (a.root/"comparison.json").write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2))
-    if not all(x.get("mission_complete") and x.get("mapping_observed") for x in cases.values()):
+    if (not all(x.get("mission_complete") and x.get("mapping_observed") for x in cases.values())
+            or not all(x["matched_completion_and_observability"] for x in report["paired_comparison"].values())
+            or not all(cases.get("clean_"+mode, {}).get("reported_loop_pairs",0)>0
+                       for mode in ("baseline","shield"))):
         raise SystemExit(1)
 
 

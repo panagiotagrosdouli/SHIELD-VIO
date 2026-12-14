@@ -15,6 +15,7 @@ from shield_vio.ros2.sensor_capture import decode_image
 def main():
     import rclpy
     from rclpy.clock import Clock, ClockType
+    from rclpy.parameter import Parameter
     from rclpy.qos import qos_profile_sensor_data
     from geometry_msgs.msg import Twist
     from nav_msgs.msg import Odometry
@@ -34,11 +35,13 @@ def main():
                      "requested_v", "requested_w", "applied_v", "applied_w"])
     rclpy.init()
     node = rclpy.create_node("mission_supervisor", parameter_overrides=[
-        rclpy.parameter.Parameter("use_sim_time", value=True)])
+        Parameter("use_sim_time", value=True)])
     policy = Supervisor(args.mode == "shield")
     sim = node.create_publisher(Twist, "/shield_lab/gz_cmd_vel", 1)
     status = node.create_publisher(String, "/mission/supervisor_state", 10)
     recent = {}
+    last_sim_time = -1
+    last_clock_wall = time.monotonic()
     seen = {}
     features = {"left": 0, "right": 0}
     covariance = float("inf")
@@ -135,13 +138,15 @@ def main():
     node.create_subscription(Twist, "/cmd_vel", cmd, 10)
 
     def tick():
-        nonlocal graph_allowed
+        nonlocal graph_allowed, last_sim_time, last_clock_wall
         now = time.monotonic()
         t = node.get_clock().now().nanoseconds
+        if t > last_sim_time:
+            last_clock_wall, last_sim_time = now, t
         visual = min(features.values())
         sensor_ok = all(fresh(k, now, t) for k in ("left", "right", "imu", "odom"))
         map_ok = fresh("map", now, t, 3.)
-        scan_ok = clearance and fresh("scan", now, t)
+        scan_ok = clearance and fresh("scan", now, t) and now-last_clock_wall <= .5
         score = max(1-min(visual/60., 1.), min(covariance/1., 1.))
         graph_allowed = sensor_ok and score < .8
         requested = command if now-cmd_wall <= .25 else None

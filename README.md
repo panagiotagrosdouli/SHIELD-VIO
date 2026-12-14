@@ -273,6 +273,14 @@ VIO odometry is supported through a documented interface. This extension has
 not yet established real-data SLAM accuracy, live OpenVINS integration or
 physical safety; the frozen VIO failure-prediction protocol is unchanged.
 
+## Experimental live OpenVINS / Nav2 mission
+
+A separate [ROS 2 mission extension](shield_vio/ros2/README.md#live-visualinertial-autonomous-mission-experimental)
+provides live Gazebo, native OpenVINS subscriber, RTAB-Map, Nav2, scheduled sensor
+faults and matched supervisory-control experiments. Its heuristic policy is
+not the frozen calibrated SHIELD-VIO predictor. Runtime, loop closures,
+recovery, and protection efficacy remain unverified until artifacts pass review.
+
 ## Limitations and next steps
 
 - Diagnose and resolve internal estimator divergence on designated development data.
