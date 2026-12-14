@@ -14,6 +14,12 @@
 
 ## Πραγματικά βίντεο ROS 2 simulation
 
+**Επιβεβαιωμένη αυτόνομη κίνηση (stereo SLAM):** 0,921 m πραγματικής μετατόπισης, 11 κόμβοι SLAM, επιτυχής στόχος Nav2. [Εκτέλεση CI](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045) · [Αρχικό βίντεο](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045/artifacts/16738289957).
+
+[![Επιτυχής αυτόνομη πλοήγηση](https://raw.githubusercontent.com/panagiotagrosdouli/SHIELD-VIO/simulation-media/ros2-autonomous-preview.gif)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-autonomous.mp4)
+
+[Πλήρες βίντεο επιτυχούς αποστολής](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-autonomous.mp4). Δεν αποτελεί ακόμη επικύρωση OpenVINS ή συγκριτική απόδειξη SHIELD.
+
 Καταγραφή της πραγματικής οθόνης Gazebo Harmonic, ROS 2 Jazzy, RViz2 και SHIELD Control Panel.
 
 | Ζωντανό SLAM και Gazebo | Στόχος Nav2 και επιτήρηση SHIELD |

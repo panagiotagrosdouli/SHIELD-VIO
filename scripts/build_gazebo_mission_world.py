@@ -7,7 +7,7 @@ from pathlib import Path
 from scripts.build_gazebo_stable_world import stable_world
 
 
-def build(base, output):
+def build(base, output, seed=1729):
     stable_world(base, output)
     tree = ET.parse(output)
     world = tree.getroot().find("world")
@@ -26,7 +26,7 @@ def build(base, output):
       <min_angle>-3.14159265</min_angle><max_angle>3.14159265</max_angle>
       </horizontal></scan><range><min>0.08</min><max>12</max><resolution>0.01</resolution></range></lidar>
     </sensor>"""))
-    rng = random.Random(1729)
+    rng = random.Random(seed)
     for index, (x, y, yaw) in enumerate(((3, -2, 0), (3, 5, 0), (-2, 1.5, 1.57079632679),
                                           (8, 1.5, 1.57079632679))):
         length = 10 if index < 2 else 7
@@ -79,5 +79,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--base", type=Path, default=Path("assets/simulation/shield_lab_robot.sdf"))
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--seed", type=int, default=1729, help="appearance seed, not physics seed")
     a = p.parse_args()
-    build(a.base, a.output)
+    build(a.base, a.output, seed=a.seed)

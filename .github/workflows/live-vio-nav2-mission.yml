@@ -14,6 +14,11 @@ on:
       - 'scripts/build_gazebo_mission_world.py'
       - 'shield_vio/ros2/stereo_slam.launch.py'
   workflow_dispatch:
+    inputs:
+      repeat_seeds:
+        description: Run all three preregistered appearance seeds (12 mission arms)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -21,6 +26,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   matched:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        seed: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.repeat_seeds && '[1729,1730,1731]' || '[1729]') }}
     runs-on: ubuntu-latest
     container: ros:jazzy-ros-base
     timeout-minutes: 120
@@ -28,6 +38,7 @@ jobs:
       run:
         shell: bash
     env:
+      SHIELD_MISSION_SEED: ${{ matrix.seed }}
       OPENVINS_REVISION: 69488123ed9362dd44b6f28e7f4680abbff1442b
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +69,7 @@ jobs:
           ros2 pkg executables ov_msckf | grep run_subscribe_msckf
       - name: Regression tests and shell syntax
         run: |
-          /usr/bin/python3 -m pytest -q tests/test_mission_policy.py tests/test_live_mission_evaluation.py tests/test_gazebo_slam_bridge.py tests/test_ros2_slam_evidence.py
+          /usr/bin/python3 -m pytest -q tests/test_mission_policy.py tests/test_live_mission_evaluation.py tests/test_gazebo_slam_bridge.py tests/test_ros2_slam_evidence.py tests/test_mission_fault_evidence.py tests/test_rtabmap_db_audit.py tests/test_live_openvins_adapter.py
           bash -n scripts/run_live_vio_mission.sh
       - name: Four isolated matched mission arms
         run: |
@@ -78,7 +89,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: live-vio-nav2-mission-evidence
+          name: live-vio-nav2-mission-evidence-${{ matrix.seed }}
           path: |
             results/live-mission/
             /tmp/openvins_ws/log/

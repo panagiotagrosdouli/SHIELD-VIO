@@ -32,7 +32,9 @@ export ROS_LOG_DIR="$out/ros_logs"
 # A private ROS domain is not a physical safety barrier. Abort on pre-existing nodes.
 ros2 daemon stop >/dev/null 2>&1 || true
 if [[ -n "$(ros2 node list --no-daemon)" ]]; then echo "ROS domain not empty"; exit 1; fi
-/usr/bin/python3 -m scripts.build_gazebo_mission_world --output "$out/world.sdf"
+appearance_seed="${SHIELD_MISSION_SEED:-1729}"
+/usr/bin/python3 -m scripts.build_gazebo_mission_world --output "$out/world.sdf" --seed "$appearance_seed"
+printf '%s\n' "$appearance_seed" > "$out/appearance_seed.txt"
 if [[ "$frontend" == openvins ]]; then
   /usr/bin/python3 -m scripts.configure_live_openvins --world "$out/world.sdf" \
     --template "$ws/src/open_vins/config/euroc_mav" --output "$out/openvins"

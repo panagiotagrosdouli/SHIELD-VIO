@@ -52,8 +52,13 @@ def evaluate(root):
     m=json.loads((root/"mission.json").read_text())
     out={"mission_started":m["mission_started"],"completed_goals":m["completed_goals"],
          "goal_count":m["goal_count"],"mission_complete":m["mission_complete"],
-         "confirmatory":False}
+         "confirmatory":False,
+         "appearance_seed":int((root/"appearance_seed.txt").read_text())}
     if not m["mission_started"] or "end_ns" not in m:
+        # Preserve evidence even when initialization fails; no missing data treated as zero error.
+        for name, file in (("fused_odom_evidence","vio_adapter.json"),("slam_evidence","slam/summary.json")):
+            if (root/file).is_file():
+                out[name]=json.loads((root/file).read_text())
         return out | {"observability":"mission_not_started"}
     start,end=m["start_ns"],m["end_ns"]
     ot,op,orr=poses(rows(root/"slam/odom.csv"))
@@ -119,13 +124,17 @@ def compare(cases):
         a,b=cases.get(condition+"_baseline"),cases.get(condition+"_shield")
         if not a or not b:
             continue
-        matched=(a.get("mission_complete") and b.get("mission_complete") and
+        matched=(a.get("appearance_seed")==b.get("appearance_seed") and
+                 a.get("mission_complete") and b.get("mission_complete") and
                  all(x.get("observability")=="observed" and
                      x.get("supported_seconds",0)>=.9*x.get("mission_sim_seconds",1) for x in (a,b)))
         if condition=="fault":
             matched=matched and all(x.get("faulted_camera_messages",0)>0 and
                                     x.get("faulted_imu_messages",0)>0 and x.get("fault_evidence",{}).get("delivery_verified") for x in (a,b))
         pairs[condition]={"matched_completion_and_observability":bool(matched),
+                          "completed_goals_baseline":a.get("completed_goals"),
+                          "completed_goals_shield":b.get("completed_goals"),
+                          "paired_appearance_seed":a.get("appearance_seed") if a.get("appearance_seed")==b.get("appearance_seed") else None,
                           "unsafe_motion_difference_shield_minus_baseline_s":
                           (b["observed_unsafe_motion_seconds"]-a["observed_unsafe_motion_seconds"]
                            if matched else None)}
