@@ -21,16 +21,18 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           apt-get update
-          apt-get install -y --no-install-recommends python3-numpy ros-jazzy-geometry-msgs ros-jazzy-std-srvs
+          apt-get install -y --no-install-recommends python3-numpy ros-jazzy-rclpy ros-jazzy-geometry-msgs ros-jazzy-std-srvs
       - run: |
           set -eo pipefail
           source /opt/ros/jazzy/setup.bash
           export ROS_DOMAIN_ID=71
-          export PYTHONPATH="$PWD"
-          python3 -m shield_vio.ros2.robot_gate_node > gate.log 2>&1 &
+          export PYTHONPATH="$PWD:$PYTHONPATH"
+          export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          /usr/bin/python3 -c "import rclpy, numpy"
+          /usr/bin/python3 -m shield_vio.ros2.robot_gate_node > gate.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          python3 -m scripts.ros2_gate_smoke | tee smoke.log
+          /usr/bin/python3 -m scripts.ros2_gate_smoke 2>&1 | tee smoke.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
