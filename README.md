@@ -30,6 +30,17 @@
 > **Research question**  
 > Can a visual–inertial estimator recognize loss of reliability early enough to protect downstream navigation, trigger recovery, and preserve meaningful confidence under degradation and domain shift?
 
+## Live ROS 2 simulation videos
+
+Actual screen recordings from Gazebo Harmonic, ROS 2 Jazzy, RViz2 and the SHIELD control panel. These are diagnostic runs, not generated animations or validated autonomous navigation.
+
+| Live simulator and SLAM map | Nav2 goal and supervisor feedback |
+|---|---|
+| [![Actual Gazebo and RViz2 recording](https://raw.githubusercontent.com/panagiotagrosdouli/SHIELD-VIO/simulation-media/ros2-desktop-preview.gif)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-desktop.mp4) | [![Actual Nav2 goal recording](https://raw.githubusercontent.com/panagiotagrosdouli/SHIELD-VIO/simulation-media/ros2-nav2-preview.gif)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-nav2.mp4) |
+| [Full MP4 (3:20)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-desktop.mp4) · [original CI artifact](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49262797168/artifacts/16739391570) | [Full MP4 (4:09)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-nav2.mp4) · [original CI artifact](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49263764641/artifacts/16740735232) |
+
+The first run timed out during readiness; the second reached active Nav2 and sent a goal, but recorded no displacement and did not complete navigation. The GIFs are short excerpts of the original MP4 recordings. [Media publication workflow](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/workflows/publish-simulation-media.yml) stores the recordings independently of expiring Actions artifacts. [Native ROS 2 launch instructions](shield_vio/ros2/README.md).
+
 ## Research focus
 
 SHIELD-VIO studies **early prediction of persistent localization failure**, rather than proposing a new state-of-the-art visual–inertial estimator. It combines causal estimator-health features, probabilistic prediction, calibration, distribution-shift monitoring and supervisory navigation protection.
