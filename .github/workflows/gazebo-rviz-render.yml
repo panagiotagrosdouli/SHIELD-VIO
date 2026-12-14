@@ -1,0 +1,82 @@
+name: RViz real GUI render of measured Gazebo reference
+on:
+  pull_request:
+    paths:
+      - 'scripts/audit_rviz_reference_render.py'
+      - 'tests/test_audit_rviz_reference_render.py'
+      - '.github/workflows/gazebo-rviz-render.yml'
+      - 'assets/rviz/gazebo_reference.rviz'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl unzip python3-pytest python3-numpy python3-pil ros-jazzy-rviz2 ros-jazzy-nav-msgs ros-jazzy-rclpy xvfb xdotool x11-utils imagemagick libgl1-mesa-dri
+      - name: Fetch immutable Gazebo reference archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --location -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16729633391/zip" -o source.zip
+          echo "392f04a1d58785bd56f4e58b30c2c325abbc971a932baa1ddf26c7547f2bf21b  source.zip" | sha256sum -c -
+          unzip -q source.zip -d source
+      - name: Render real RViz window before and after verified reference publication
+        run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          export PYTHONPATH="$PWD:$PYTHONPATH"
+          export ROS_DOMAIN_ID=76 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 QT_X11_NO_MITSHM=1 QT_QPA_PLATFORM=xcb
+          mkdir -p render
+          /usr/bin/python3 -m pytest -q tests/test_audit_rviz_reference_render.py
+          Xvfb :99 -screen 0 1280x900x24 +extension GLX -nolisten tcp > render/xvfb.log 2>&1 &
+          xp=$!
+          rp= pp=
+          trap 'for p in "$pp" "$rp" "$xp"; do if [ -n "$p" ]; then kill "$p" 2>/dev/null || true; fi; done' EXIT
+          for _ in $(seq 1 30); do if xdpyinfo >/dev/null 2>&1; then break; fi; sleep 1; done
+          xdpyinfo >/dev/null
+          rviz2 -d assets/rviz/gazebo_reference.rviz > render/rviz.log 2>&1 &
+          rp=$!
+          window=
+          for _ in $(seq 1 45); do
+            kill -0 "$rp"
+            window=$(xdotool search --onlyvisible --name 'RViz|rviz2' 2>/dev/null | tail -n 1 || true)
+            if [ -n "$window" ]; then break; fi
+            sleep 1
+          done
+          test -n "$window"
+          xdotool windowsize "$window" 1100 800
+          sleep 3
+          import -window "$window" render/before.png
+          /usr/bin/python3 -m scripts.publish_gazebo_reference_path --capture source/capture > render/publisher.log 2>&1 &
+          pp=$!
+          /usr/bin/python3 -m scripts.verify_gazebo_reference_dds --capture source/capture | tee render/dds.log
+          for _ in $(seq 1 15); do
+            kill -0 "$rp"
+            import -window "$window" render/after.png
+            if /usr/bin/python3 -m scripts.audit_rviz_reference_render --before render/before.png --after render/after.png --output render/render_audit.json; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gazebo-rviz-real-render
+          path: render/
+          if-no-files-found: warn
+          retention-days: 30
