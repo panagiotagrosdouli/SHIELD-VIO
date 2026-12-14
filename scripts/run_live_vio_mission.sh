@@ -1,28 +1,40 @@
 #!/usr/bin/env bash
 # Simulator-only. Never source physical robot drivers in this process.
 set -eo pipefail
-if [[ $# != 4 ]]; then echo "usage: $0 clean|fault baseline|shield OUTPUT OPENVINS_WS"; exit 2; fi
-condition="$1"; mode="$2"; out="$(realpath -m "$3")"; ws="$(realpath "$4")"
-[[ "$condition" == clean || "$condition" == fault ]]
+if [[ $# < 4 || $# > 6 ]]; then echo "usage: $0 clean|fault|manual baseline|shield OUTPUT OPENVINS_WS [--interactive] [--stereo]"; exit 2; fi
+condition="$1"; mode="$2"; out="$(realpath -m "$3")"; ws="$4"
+shift 4
+interactive=false; frontend=openvins
+for arg in "$@"; do
+  case "$arg" in --interactive) interactive=true;; --stereo) frontend=stereo;; *) exit 2;; esac
+done
+if [[ "$interactive" == true ]]; then
+  [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || { echo "No graphical session"; exit 2; }
+fi
+if [[ "$frontend" == openvins ]]; then ws="$(realpath "$ws")"; fi
+[[ "$condition" == clean || "$condition" == fault || ( "$condition" == manual && "$interactive" == true ) ]]
 [[ "$mode" == baseline || "$mode" == shield ]]
 [[ ! -e "$out" ]]
 mkdir -p "$out"
 source /opt/ros/jazzy/setup.bash
-source "$ws/install/setup.bash"
+if [[ "$frontend" == openvins ]]; then source "$ws/install/setup.bash"; fi
 export PYTHONPATH="$PWD:$PYTHONPATH"
 export ROS_DOMAIN_ID=83 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 export GZ_PARTITION="shield_live_mission_${condition}_${mode}_$$"
-export LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless
+if [[ "$interactive" == false ]]; then export LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless; fi
 export ROS_LOG_DIR="$out/ros_logs"
 # A private ROS domain is not a physical safety barrier. Abort on pre-existing nodes.
 ros2 daemon stop >/dev/null 2>&1 || true
 if [[ -n "$(ros2 node list --no-daemon)" ]]; then echo "ROS domain not empty"; exit 1; fi
 /usr/bin/python3 -m scripts.build_gazebo_mission_world --output "$out/world.sdf"
-/usr/bin/python3 -m scripts.configure_live_openvins --world "$out/world.sdf" \
-  --template "$ws/src/open_vins/config/euroc_mav" --output "$out/openvins"
+if [[ "$frontend" == openvins ]]; then
+  /usr/bin/python3 -m scripts.configure_live_openvins --world "$out/world.sdf" \
+    --template "$ws/src/open_vins/config/euroc_mav" --output "$out/openvins"
+  git -C "$ws/src/open_vins" rev-parse HEAD > "$out/openvins_revision.txt"
+fi
+printf "%s\n" "$frontend" > "$out/frontend.txt"
 /usr/bin/python3 -m scripts.configure_mission_nav2 \
   --template "$(ros2 pkg prefix nav2_bringup)/share/nav2_bringup/params/nav2_params.yaml" --output "$out/nav2.yaml"
-git -C "$ws/src/open_vins" rev-parse HEAD > "$out/openvins_revision.txt"
 dpkg-query -W 'ros-jazzy-rtabmap*' 'ros-jazzy-nav2*' > "$out/versions.txt"
 pids=()
 start() { local name="$1"; shift; "$@" > "$out/$name.log" 2>&1 & pids+=("$!"); }
@@ -41,20 +53,28 @@ cleanup() {
   ros2 daemon stop >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+odom_args=(external_odom:=/mission/odom)
+if [[ "$frontend" == stereo ]]; then
+  odom_args=(odom_topic:=/mission/odom odom_input_prefix:=/mission)
+fi
 start slam ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" \
   use_sim_time:=true database:="$out/map.db" navigation_grid:=true \
-  approx_sync:=true external_odom:=/mission/odom \
+  approx_sync:=true "${odom_args[@]}" \
   left_image:=/mission/slam/left/image_rect right_image:=/mission/slam/right/image_rect \
   left_info:=/mission/slam/left/camera_info right_info:=/mission/slam/right/camera_info
 slam=${pids[-1]}
-start openvins ros2 launch "$PWD/shield_vio/ros2/live_openvins.launch.py" \
-  config:="$out/openvins/config/estimator_config.yaml"
-start vio_adapter /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter
+if [[ "$frontend" == openvins ]]; then
+  start openvins ros2 launch "$PWD/shield_vio/ros2/live_openvins.launch.py" \
+    config:="$out/openvins/config/estimator_config.yaml"
+  start vio_adapter /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter
+fi
 start stereo_bridge /usr/bin/python3 -m shield_vio.ros2.gazebo_stereo_bridge --world "$out/world.sdf" --imu-origin
 start faults /usr/bin/python3 -m shield_vio.ros2.mission_fault_relay --condition "$condition" --output "$out/faults.csv"
 start supervisor /usr/bin/python3 -m shield_vio.ros2.mission_supervisor --mode "$mode" --output "$out/commands.csv"
 supervisor=${pids[-1]}
-start evidence /usr/bin/python3 -m shield_vio.ros2.slam_evidence --output "$out/slam" --odom-topic /mission/odom --grid-topic /map --min-nodes 3 --duration 1800
+start evidence /usr/bin/python3 -m shield_vio.ros2.slam_evidence --output "$out/slam" --odom-topic /mission/odom --grid-topic /map --min-nodes 3 --duration "$([[ "$interactive" == true ]] && echo 28800 || echo 1800)"
 evidence=${pids[-1]}
 start truth /usr/bin/python3 -m shield_vio.ros2.mission_truth --output "$out/evaluation_only/truth.csv"
 truth=${pids[-1]}
@@ -73,6 +93,14 @@ start nav2 ros2 launch nav2_bringup navigation_launch.py use_sim_time:=true \
   params_file:="$out/nav2.yaml" autostart:=true use_composition:=False
 nav2=${pids[-1]}
 sleep 6
+if [[ "$interactive" == true ]]; then
+  start gazebo gz sim -v 3 -r "$out/world.sdf"
+  gazebo=${pids[-1]}
+  start rviz ros2 run rviz2 rviz2 -d "$PWD/assets/simulation/live_mission.rviz" --ros-args -p use_sim_time:=true
+  start panel /usr/bin/python3 -m shield_vio.ros2.mission_panel --condition "$condition" --mode "$mode" --frontend "$frontend"
+  /usr/bin/python3 -m shield_vio.ros2.mission_nav2 --interactive --output "$out/mission.json"
+  exit $?
+fi
 start gazebo gz sim -v 3 -s -r --headless-rendering "$out/world.sdf"
 gazebo=${pids[-1]}
 status=0
