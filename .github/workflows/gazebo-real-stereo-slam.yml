@@ -1,0 +1,87 @@
+name: Gazebo Harmonic live ROS 2 stereo SLAM
+on:
+  pull_request:
+    paths:
+      - 'shield_vio/ros2/*slam*'
+      - 'shield_vio/ros2/gazebo_stereo_bridge.py'
+      - 'scripts/evaluate_gazebo_slam.py'
+      - '.github/workflows/gazebo-real-stereo-slam.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gazebo-live-slam-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  simulation:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      ROS_DOMAIN_ID: 78
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      GZ_PARTITION: shield_live_slam_ci
+      LIBGL_ALWAYS_SOFTWARE: 1
+      EGL_PLATFORM: surfaceless
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-numpy python3-pil python3-pytest ros-jazzy-rtabmap-ros ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge libegl-mesa0 libgl1-mesa-dri
+      - name: Run moving rendered stereo through live SLAM
+        run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          export PYTHONPATH="$PWD:$PYTHONPATH"
+          /usr/bin/python3 -m pytest -q tests/test_gazebo_slam_bridge.py
+          out="$PWD/results/gazebo-live-slam"
+          mkdir -p "$out"
+          /usr/bin/python3 -m scripts.build_gazebo_moving_world --output "$out/world.sdf"
+          pids=()
+          cleanup() {
+            for pid in "${pids[@]}"; do kill -INT "$pid" 2>/dev/null || true; done
+            for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+          }
+          trap cleanup EXIT
+          ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" use_sim_time:=true database:="$out/map.db" > "$out/slam.log" 2>&1 &
+          slam=$!; pids+=("$slam")
+          /usr/bin/python3 -m shield_vio.ros2.slam_evidence --output "$out/evidence" --duration 600 --min-nodes 3 > "$out/evidence.log" 2>&1 &
+          evidence=$!; pids+=("$evidence")
+          /usr/bin/python3 -m shield_vio.ros2.gazebo_stereo_bridge --world "$out/world.sdf" > "$out/stereo_bridge.log" 2>&1 &
+          pids+=("$!")
+          ros2 run ros_gz_bridge parameter_bridge \
+            '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock' \
+            '/shield_lab/left/image@sensor_msgs/msg/Image[gz.msgs.Image' \
+            '/shield_lab/right/image@sensor_msgs/msg/Image[gz.msgs.Image' \
+            '/shield_lab/left/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo' \
+            '/shield_lab/right/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo' \
+            '/shield_lab/imu@sensor_msgs/msg/Imu[gz.msgs.IMU' \
+            '/model/shield_lab_robot/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V' \
+            '/shield_lab/gz_cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist' > "$out/bridge.log" 2>&1 &
+          pids+=("$!")
+          sleep 8
+          DISPLAY= gz sim -v 3 -s -r --headless-rendering "$out/world.sdf" > "$out/gazebo.log" 2>&1 &
+          pids+=("$!")
+          /usr/bin/python3 -m scripts.capture_gazebo_moving_vio --output "$out/capture" 2>&1 | tee "$out/capture.log"
+          sleep 3
+          kill -INT "$evidence"
+          status=0
+          wait "$evidence" || status=$?
+          kill -INT "$slam"
+          wait "$slam" || true
+          test -s "$out/map.db"
+          /usr/bin/python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute("PRAGMA integrity_check").fetchone()==("ok",)' "$out/map.db"
+          /usr/bin/python3 -m scripts.evaluate_gazebo_slam --capture "$out/capture" --evidence "$out/evidence" --output "$out/accuracy.json"
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gazebo-live-stereo-slam
+          path: results/gazebo-live-slam/
+          if-no-files-found: warn
+          retention-days: 30

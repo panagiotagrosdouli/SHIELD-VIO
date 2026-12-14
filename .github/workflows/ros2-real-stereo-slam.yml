@@ -1,0 +1,103 @@
+name: ROS 2 Jazzy real EuRoC stereo SLAM
+on:
+  pull_request:
+    paths:
+      - 'shield_vio/ros2/stereo_slam.launch.py'
+      - 'shield_vio/ros2/euroc_stereo_replay.py'
+      - 'shield_vio/ros2/slam_evidence.py'
+      - 'scripts/evaluate_ros2_slam.py'
+      - '.github/workflows/ros2-real-stereo-slam.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: real-stereo-slam-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  development:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      ROS_DOMAIN_ID: 77
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      SEQUENCE: MH_02_easy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install ROS and acquisition dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ros-jazzy-rtabmap-ros python3-opencv python3-numpy python3-yaml python3-venv python3-pytest
+          python3 -m venv /tmp/acquisition
+          /tmp/acquisition/bin/pip install -e '.[dataset]'
+      - name: Verify pure Python regression tests and interfaces
+        run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          export PYTHONPATH="$PWD:$PYTHONPATH"
+          /usr/bin/python3 -m pytest -q tests/test_ros2_slam_calibration.py tests/test_ros2_slam_evidence.py tests/test_ros2_slam_metrics.py
+          ros2 interface show rtabmap_msgs/msg/Info
+          ros2 interface show rtabmap_msgs/msg/MapGraph
+          ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" --show-args
+      - name: Acquire registered stereo development sequence (no held-out input)
+        run: |
+          /tmp/acquisition/bin/python -m scripts.acquire_euroc_development --sequence "$SEQUENCE" --stereo \
+            --output "data/euroc/$SEQUENCE" --work-dir "data/euroc_sources/$SEQUENCE"
+          mkdir -p results/ros2-slam
+          cp "data/euroc/$SEQUENCE/development_acquisition_receipt.json" results/ros2-slam/
+      - name: Run real camera replay, capture graph and evaluate
+        run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          export PYTHONPATH="$PWD:$PYTHONPATH"
+          out="$PWD/results/ros2-slam"
+          db="$out/map.db"
+          mkdir -p "$out"
+          ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" use_sim_time:=true database:="$db" > "$out/slam.log" 2>&1 &
+          slam=$!
+          evidence=""
+          cleanup() {
+            if [ -n "$evidence" ]; then kill -INT "$evidence" 2>/dev/null || true; fi
+            kill -INT "$slam" 2>/dev/null || true
+            wait "$slam" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for i in $(seq 1 30); do
+            if ros2 node list | grep -qx /shield_slam/rtabmap && ros2 node list | grep -qx /shield_slam/stereo_odometry; then break; fi
+            kill -0 "$slam"
+            sleep 1
+          done
+          ros2 node list | tee "$out/nodes.txt"
+          grep -qx /shield_slam/rtabmap "$out/nodes.txt"
+          grep -qx /shield_slam/stereo_odometry "$out/nodes.txt"
+          ros2 param dump /shield_slam/rtabmap > "$out/slam_parameters.yaml"
+          ros2 param dump /shield_slam/stereo_odometry > "$out/odom_parameters.yaml"
+          dpkg-query -W 'ros-jazzy-rtabmap*' > "$out/versions.txt"
+          /usr/bin/python3 -m shield_vio.ros2.slam_evidence --output "$out/evidence" --duration 1200 --require-loop > "$out/evidence.log" 2>&1 &
+          evidence=$!
+          sleep 3
+          /usr/bin/python3 -m shield_vio.ros2.euroc_stereo_replay "data/euroc/$SEQUENCE" --rate 0.5 --linger 10 2>&1 | tee "$out/replay.log"
+          kill -INT "$evidence"
+          status=0
+          wait "$evidence" || status=$?
+          evidence=""
+          kill -INT "$slam"
+          wait "$slam" || true
+          trap - EXIT
+          test -s "$db"
+          /usr/bin/python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute("PRAGMA integrity_check").fetchone()==("ok",)' "$db"
+          /usr/bin/python3 -m scripts.evaluate_ros2_slam --sequence "data/euroc/$SEQUENCE" --evidence "$out/evidence" --output "$out/accuracy.json"
+          exit "$status"
+      - name: Retain database and evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ros2-real-stereo-slam-mh02
+          path: results/ros2-slam/
+          if-no-files-found: warn
+          retention-days: 30
