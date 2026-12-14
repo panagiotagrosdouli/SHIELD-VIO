@@ -5,6 +5,7 @@ on:
       - 'shield_vio/ros2/*slam*'
       - 'shield_vio/ros2/gazebo_stereo_bridge.py'
       - 'scripts/evaluate_gazebo_slam.py'
+      - 'scripts/ros2_process_control.sh'
       - '.github/workflows/gazebo-real-stereo-slam.yml'
   workflow_dispatch:
 permissions:
@@ -42,19 +43,19 @@ jobs:
           out="$PWD/results/gazebo-live-slam"
           mkdir -p "$out"
           /usr/bin/python3 -m scripts.build_gazebo_moving_world --output "$out/world.sdf"
+          source scripts/ros2_process_control.sh
           pids=()
           cleanup() {
-            for pid in "${pids[@]}"; do kill -INT "$pid" 2>/dev/null || true; done
-            for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+            for pid in "${pids[@]}"; do stop_ros_group "$pid" 10 || true; done
           }
           trap cleanup EXIT
-          ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" use_sim_time:=true database:="$out/map.db" > "$out/slam.log" 2>&1 &
+          setsid ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" use_sim_time:=true database:="$out/map.db" > "$out/slam.log" 2>&1 &
           slam=$!; pids+=("$slam")
-          /usr/bin/python3 -m shield_vio.ros2.slam_evidence --output "$out/evidence" --duration 600 --min-nodes 3 > "$out/evidence.log" 2>&1 &
+          setsid /usr/bin/python3 -m shield_vio.ros2.slam_evidence --output "$out/evidence" --duration 600 --min-nodes 3 > "$out/evidence.log" 2>&1 &
           evidence=$!; pids+=("$evidence")
-          /usr/bin/python3 -m shield_vio.ros2.gazebo_stereo_bridge --world "$out/world.sdf" > "$out/stereo_bridge.log" 2>&1 &
+          setsid /usr/bin/python3 -m shield_vio.ros2.gazebo_stereo_bridge --world "$out/world.sdf" > "$out/stereo_bridge.log" 2>&1 &
           pids+=("$!")
-          ros2 run ros_gz_bridge parameter_bridge \
+          setsid ros2 run ros_gz_bridge parameter_bridge \
             '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock' \
             '/shield_lab/left/image@sensor_msgs/msg/Image[gz.msgs.Image' \
             '/shield_lab/right/image@sensor_msgs/msg/Image[gz.msgs.Image' \
@@ -65,15 +66,13 @@ jobs:
             '/shield_lab/gz_cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist' > "$out/bridge.log" 2>&1 &
           pids+=("$!")
           sleep 8
-          DISPLAY= gz sim -v 3 -s -r --headless-rendering "$out/world.sdf" > "$out/gazebo.log" 2>&1 &
+          DISPLAY= setsid gz sim -v 3 -s -r --headless-rendering "$out/world.sdf" > "$out/gazebo.log" 2>&1 &
           pids+=("$!")
-          /usr/bin/python3 -m scripts.capture_gazebo_moving_vio --output "$out/capture" 2>&1 | tee "$out/capture.log"
+          timeout --signal=TERM --kill-after=10s 210s /usr/bin/python3 -m scripts.capture_gazebo_moving_vio --output "$out/capture" 2>&1 | tee "$out/capture.log"
           sleep 3
-          kill -INT "$evidence"
           status=0
-          wait "$evidence" || status=$?
-          kill -INT "$slam"
-          wait "$slam" || true
+          stop_ros_group "$evidence" 20 || status=$?
+          stop_ros_group "$slam" 30 || { rc=$?; if [[ "$rc" == 124 ]]; then status=124; fi; }
           test -s "$out/map.db"
           /usr/bin/python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute("PRAGMA integrity_check").fetchone()==("ok",)' "$out/map.db"
           /usr/bin/python3 -m scripts.evaluate_gazebo_slam --capture "$out/capture" --evidence "$out/evidence" --output "$out/accuracy.json"

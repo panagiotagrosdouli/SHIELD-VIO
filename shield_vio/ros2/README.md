@@ -264,3 +264,10 @@ The pinned OpenVINS build also failed on a removed tf2_geometry_msgs header.
 The Jazzy-only header compatibility script, sensor QoS and stereo packet-to-scan
 synchronization are repaired here; subsequent runtime checks remain mandatory.
 No failed screenshot or map is promoted to a successful result.
+
+### Bounded shutdown and evidence preservation
+The standalone Gazebo and EuRoC jobs use separate process groups and explicit
+SIGTERM handling in the evidence recorder. Shutdown has a deadline; forced
+termination is reported as failure, not success. The database integrity and
+existing mapping/loop criteria remain required. This is a lifecycle repair,
+not a claim that the current runs have completed or that their maps are valid.

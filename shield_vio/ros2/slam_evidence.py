@@ -5,6 +5,7 @@ import argparse
 import csv
 import json
 import math
+import signal
 import time
 from pathlib import Path
 
@@ -29,6 +30,7 @@ def main():
     from geometry_msgs.msg import PoseWithCovarianceStamped
     from nav_msgs.msg import Odometry, OccupancyGrid
     from rclpy.executors import ExternalShutdownException
+    from rclpy.signals import SignalHandlerOptions
     from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
     from rtabmap_msgs.msg import Info, MapGraph
     from sensor_msgs.msg import PointCloud2
@@ -44,7 +46,15 @@ def main():
     if not math.isfinite(args.duration) or args.duration <= 0 or args.min_nodes < 2:
         parser.error("positive duration and min-nodes >=2 required")
     args.output.mkdir(parents=True, exist_ok=False)
-    rclpy.init()
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    stopping = False
+
+    def stop_signal(*_):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, stop_signal)
+    signal.signal(signal.SIGINT, stop_signal)
     node = rclpy.create_node("shield_slam_evidence")
     qos = QoSProfile(depth=100, reliability=ReliabilityPolicy.BEST_EFFORT)
     refs, loops, graph_ids = set(), set(), set()
@@ -114,7 +124,7 @@ def main():
             streams[key] = csv.writer(h)
             streams[key].writerow(columns)
         until = time.monotonic() + args.duration
-        while rclpy.ok() and time.monotonic() < until:
+        while rclpy.ok() and not stopping and time.monotonic() < until:
             rclpy.spin_once(node, timeout_sec=0.2)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
