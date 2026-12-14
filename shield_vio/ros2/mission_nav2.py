@@ -33,6 +33,7 @@ def main():
     client = ActionClient(node, NavigateToPose, "/navigate_to_pose")
     start_pub = node.create_publisher(UInt64, "/mission/start_ns", 10)
     map_ready = False
+    last_readiness = {}
     state = "UNKNOWN"
 
     def grid(m):
@@ -63,13 +64,16 @@ def main():
 
     def ready():
         nonlocal origin
-        if not (map_ready and client.server_is_ready() and now() > 0
-                and start_pub.get_subscription_count() > 0):
+        last_readiness.update(map_ready=map_ready, action_server=client.server_is_ready(),
+                              clock_ns=now(), fault_relay=start_pub.get_subscription_count(), tf=False)
+        if not (map_ready and last_readiness["action_server"] and now() > 0
+                and last_readiness["fault_relay"] > 0):
             return False
         try:
             origin = buffer.lookup_transform("map", "base_link", Time()).transform
         except TransformException:
             return False
+        last_readiness["tf"] = True
         return True
 
     try:
@@ -148,6 +152,7 @@ def main():
             result["error"] = "interrupted"
     except Exception as exc:
         result["error"] = str(exc)
+        result["last_readiness"] = last_readiness
     finally:
         if active is not None:
             try:
