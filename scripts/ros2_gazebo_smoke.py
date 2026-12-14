@@ -39,7 +39,7 @@ def main():
                 stamp = node.get_clock().now()
                 m = TwistStamped()
                 m.header.stamp = stamp.to_msg()
-                m.twist.linear.x = v
+                m.twist.linear.x = float(v)
                 cmd.publish(m)
                 health.publish(String(data=json.dumps({
                     "stamp_ns": stamp.nanoseconds, "risk": risk, "covariance_trace": 0.2,

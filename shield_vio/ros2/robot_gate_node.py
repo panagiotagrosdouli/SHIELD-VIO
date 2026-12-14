@@ -79,7 +79,7 @@ def main():
             v, w, state = self.gate.step(time.monotonic())
             msg = TwistStamped()
             msg.header.stamp = self.get_clock().now().to_msg()
-            msg.twist.linear.x, msg.twist.angular.z = v, w
+            msg.twist.linear.x, msg.twist.angular.z = float(v), float(w)
             self.pub.publish(msg)
             self.status.publish(String(data=state))
 
