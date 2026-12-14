@@ -37,6 +37,8 @@ def setup(context):
         ("left/camera_info", value("left_info")),
         ("right/camera_info", value("right_info")),
         ("odom", external or "/shield_slam/odom"),
+        ("scan", value("scan_topic")),
+        ("map", "/map" if flag("navigation_grid") else "/shield_slam/map"),
     ]
     common = {
         "frame_id": value("base_frame"),
@@ -71,9 +73,13 @@ def setup(context):
             "Rtabmap/ImagesAlreadyRectified": "true",
             "Mem/IncrementalMemory": "true" if mode == "mapping" else "false",
             "Mem/InitWMWithAllNodes": "false" if mode == "mapping" else "true",
-            "Reg/Strategy": "0", "Reg/Force3DoF": "false",
+            "Reg/Strategy": "0",
             "RGBD/OptimizeFromGraphEnd": "false",
-            "Grid/Sensor": "1", "Grid/3D": "true",
+            "subscribe_scan": flag("navigation_grid"), "qos_scan": qos,
+            "Grid/Sensor": "0" if flag("navigation_grid") else "1",
+            "Grid/3D": "false" if flag("navigation_grid") else "true",
+            "Reg/Force3DoF": "true" if flag("navigation_grid") else "false",
+            "RGBD/LinearUpdate": "0.10", "RGBD/AngularUpdate": "0.10",
         }], remappings=remaps,
     ))
     if flag("viz"):
@@ -90,6 +96,7 @@ def generate_launch_description():
         "base_frame": "base_link", "odom_frame": "odom", "map_frame": "map",
         "external_odom": "", "approx_sync": "false", "sensor_qos": "2",
         "use_sim_time": "false", "viz": "false",
+        "navigation_grid": "false", "scan_topic": "/mission/scan",
     }
     return LaunchDescription([
         *[DeclareLaunchArgument(k, default_value=v) for k, v in defaults.items()],
