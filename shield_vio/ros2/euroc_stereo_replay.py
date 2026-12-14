@@ -36,7 +36,7 @@ def calibration(root):
     relative = np.linalg.inv(body[1]) @ body[0]
     r0, r1, p0, p1, _, _, _ = cv2.stereoRectify(
         matrices[0], distortion[0], matrices[1], distortion[1], size,
-        relative[:3, :3], relative[:3, 3], flags=cv2.CALIB_ZERO_DISPARITY, alpha=0,
+        relative[:3, :3].copy(), relative[:3, 3].reshape(3, 1).copy(), flags=cv2.CALIB_ZERO_DISPARITY, alpha=0,
     )
     if not np.isfinite(p1).all() or not p1[0, 0] > 0 or not p1[0, 3] < 0:
         raise ValueError("expected positive horizontal stereo baseline")
