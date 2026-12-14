@@ -91,6 +91,8 @@ def setup(context):
             "Reg/Strategy": "0",
             "RGBD/OptimizeFromGraphEnd": "false",
             "subscribe_scan": flag("navigation_grid"), "qos_scan": qos,
+            # Exact camera pairing is preserved; scan/odom fusion tolerates 10 Hz lidar phase.
+            "approx_sync_max_interval": 0.06 if navigation else 0.015,
             "Grid/Sensor": "0" if flag("navigation_grid") else "1",
             "Grid/3D": "false" if flag("navigation_grid") else "true",
             "Grid/RayTracing": "true" if flag("navigation_grid") else "false",

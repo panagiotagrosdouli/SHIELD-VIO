@@ -7,6 +7,8 @@ on:
       - 'shield_vio/ros2/mission_*'
       - 'shield_vio/ros2/live_openvins*'
       - 'scripts/patch_openvins_jazzy.py'
+      - 'scripts/evaluate_live_mission.py'
+      - 'scripts/configure_live_openvins.py'
       - 'shield_vio/ros2/stereo_slam.launch.py'
   workflow_dispatch:
 permissions:

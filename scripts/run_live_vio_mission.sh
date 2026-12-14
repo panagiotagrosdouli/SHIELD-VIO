@@ -37,6 +37,7 @@ if [[ "$frontend" == openvins ]]; then
   /usr/bin/python3 -m scripts.configure_live_openvins --world "$out/world.sdf" \
     --template "$ws/src/open_vins/config/euroc_mav" --output "$out/openvins"
   git -C "$ws/src/open_vins" rev-parse HEAD > "$out/openvins_revision.txt"
+  git -C "$ws/src/open_vins" diff HEAD > "$out/openvins_runtime.patch"
 fi
 printf "%s\n" "$frontend" > "$out/frontend.txt"
 /usr/bin/python3 -m scripts.configure_mission_nav2 \
@@ -78,7 +79,7 @@ slam=${pids[-1]}
 if [[ "$frontend" == openvins ]]; then
   start openvins ros2 launch "$launch_root/live_openvins.launch.py" \
     config:="$out/openvins/config/estimator_config.yaml"
-  start vio_adapter /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter
+  start vio_adapter /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter --output "$out/vio_adapter.json"
 fi
 start stereo_bridge /usr/bin/python3 -m shield_vio.ros2.gazebo_stereo_bridge --world "$out/world.sdf" --imu-origin
 start faults /usr/bin/python3 -m shield_vio.ros2.mission_fault_relay --condition "$condition" --output "$out/faults.csv"

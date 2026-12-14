@@ -1,31 +1,83 @@
-"""Preserve upstream OpenVINS IMU-origin odometry, timestamps, twist and covariance."""
+"""Expose actual OpenVINS corrected filter odometry; no truth or fallback estimator."""
+import argparse
+from collections import Counter
+import json
 import math
+from pathlib import Path
+
+import numpy as np
+
+
+def angular_velocity(previous, current, dt):
+    """Causal body-frame rotation increment from consecutive corrected poses."""
+    if not 0 < dt <= .5:
+        return np.zeros(3)
+    a, b = np.asarray(previous), np.asarray(current)
+    av, aw = -a[:3], a[3]
+    bv, bw = b[:3], b[3]
+    v = aw*bv + bw*av + np.cross(av, bv)
+    w = aw*bw - np.dot(av,bv)
+    if w < 0:
+        v, w = -v, -w
+    n = np.linalg.norm(v)
+    return v * (2*math.atan2(n,w)/(n*dt)) if n > 1e-10 else 2*v/dt
 
 
 def main():
     import rclpy
-    from geometry_msgs.msg import TransformStamped
+    from rclpy.executors import ExternalShutdownException
+    from rclpy.qos import qos_profile_sensor_data
+    from geometry_msgs.msg import TransformStamped, PoseWithCovarianceStamped
     from nav_msgs.msg import Odometry
     from tf2_ros import TransformBroadcaster
 
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
     rclpy.init()
     node = rclpy.create_node("shield_live_openvins_adapter")
     pub = node.create_publisher(Odometry, "/mission/odom", 20)
     tf = TransformBroadcaster(node)
     last = -1
+    previous = None
+    counts = Counter()
+
+    def report():
+        payload = dict(counts)
+        payload["source"] = "/ov_msckf/shield_fused_odom"
+        payload["last_accepted_stamp_ns"] = last
+        payload["truth_used"] = False
+        if args.output:
+            temporary = args.output.with_suffix(".tmp")
+            temporary.write_text(json.dumps(payload, indent=2)+"\n")
+            temporary.replace(args.output)
+        return payload
 
     def receive(msg):
-        nonlocal last
+        nonlocal last, previous
+        counts["corrected_received"] += 1
         p, q = msg.pose.pose.position, msg.pose.pose.orientation
         stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
-        vals = [p.x, p.y, p.z, q.x, q.y, q.z, q.w, *msg.pose.covariance, *msg.twist.covariance]
-        v, w = msg.twist.twist.linear, msg.twist.twist.angular
-        vals += [v.x, v.y, v.z, w.x, w.y, w.z]
-        if (msg.header.frame_id != "global" or msg.child_frame_id != "imu"
-                or stamp <= last or not all(math.isfinite(x) for x in vals)
-                or abs(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w - 1) > 1e-3):
+        quat = [q.x,q.y,q.z,q.w]
+        vals = [p.x,p.y,p.z,*quat,*msg.pose.covariance,*msg.twist.covariance]
+        v = msg.twist.twist.linear
+        vals += [v.x,v.y,v.z]
+        if msg.header.frame_id != "global" or msg.child_frame_id != "imu":
+            counts["rejected_frame"] += 1
             return
-        last = stamp
+        if stamp <= last:
+            counts["rejected_stamp"] += 1
+            return
+        if not all(math.isfinite(x) for x in vals) or abs(np.linalg.norm(quat)-1)>1e-3:
+            counts["rejected_nonfinite_or_rotation"] += 1
+            return
+        if any(msg.pose.covariance[i*6+i]<0 for i in range(6)):
+            counts["rejected_covariance"] += 1
+            return
+        if previous is not None:
+            w = angular_velocity(previous,quat,(stamp-last)/1e9)
+            msg.twist.twist.angular.x, msg.twist.twist.angular.y, msg.twist.twist.angular.z = map(float,w)
+        last, previous = stamp, quat
         msg.header.frame_id, msg.child_frame_id = "odom", "base_link"
         transform = TransformStamped()
         transform.header, transform.child_frame_id = msg.header, msg.child_frame_id
@@ -35,13 +87,24 @@ def main():
         transform.transform.rotation = q
         tf.sendTransform(transform)
         pub.publish(msg)
+        counts["accepted"] += 1
 
-    node.create_subscription(Odometry, "/ov_msckf/odomimu", receive, 20)
+    def count(key):
+        def callback(_):
+            counts[key] += 1
+        return callback
+
+    node.create_subscription(Odometry, "/ov_msckf/shield_fused_odom", receive, qos_profile_sensor_data)
+    node.create_subscription(Odometry, "/ov_msckf/odomimu", count("propagated_received"), qos_profile_sensor_data)
+    node.create_subscription(PoseWithCovarianceStamped, "/ov_msckf/poseimu",
+                             count("pose_received"), qos_profile_sensor_data)
+    node.create_timer(2., report)
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        print(json.dumps(report(),indent=2),flush=True)
         node.destroy_node()
         rclpy.try_shutdown()
 
