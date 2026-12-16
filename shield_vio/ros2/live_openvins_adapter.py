@@ -40,13 +40,22 @@ def main():
     tf = TransformBroadcaster(node)
     last = -1
     previous = None
-    counts = Counter()
+    counts = Counter({key: 0 for key in (
+        "corrected_received", "propagated_received", "pose_received", "accepted",
+        "rejected_frame", "rejected_stamp", "rejected_nonfinite_or_rotation",
+        "rejected_covariance",
+    )})
 
     def report():
         payload = dict(counts)
         payload["source"] = "/ov_msckf/shield_fused_odom"
         payload["last_accepted_stamp_ns"] = last
         payload["truth_used"] = False
+        payload["publisher_counts"] = {
+            topic: node.count_publishers(topic) for topic in (
+                "/ov_msckf/shield_fused_odom", "/ov_msckf/odomimu", "/ov_msckf/poseimu"
+            )
+        }
         if args.output:
             temporary = args.output.with_suffix(".tmp")
             temporary.write_text(json.dumps(payload, indent=2)+"\n")

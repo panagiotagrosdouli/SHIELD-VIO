@@ -18,7 +18,8 @@ REPLACEMENTS = {
 HEADER = "ov_msckf/src/ros/ROS2Visualizer.h"
 CPP = "ov_msckf/src/ros/ROS2Visualizer.cpp"
 MAIN = "ov_msckf/src/run_subscribe_msckf.cpp"
-FILES = (HEADER, "ov_msckf/src/ros/ROSVisualizerHelper.h", CPP, MAIN)
+CORE = "ov_msckf/src/core/VioManager.cpp"
+FILES = (HEADER, "ov_msckf/src/ros/ROSVisualizerHelper.h", CPP, MAIN, CORE)
 
 
 def expected(original):
@@ -65,6 +66,22 @@ def runtime_export(filename, source):
   }
   pub_shield_fused_odom->publish(fused);
 """
+        return replace_once(source, old, new)
+    if filename == CORE:
+        # The real-camera ZUPT branch returns before do_feature_propagate_update()
+        # sets timelastupdate. initialized() otherwise remains false on a
+        # stationary startup, suppressing the actual corrected-state publisher.
+        # Mark only the first accepted update; keep later feature-distance
+        # bookkeeping unchanged. Do not mark an unaccepted update initialized.
+        old = """      assert(state->_timestamp == message.timestamp);
+      propagator->clean_old_imu_measurements(message.timestamp + state->_calib_dt_CAMtoIMU->value()(0) - 0.10);
+      updaterZUPT->clean_old_imu_measurements(message.timestamp + state->_calib_dt_CAMtoIMU->value()(0) - 0.10);
+      propagator->invalidate_cache();
+      return;"""
+        new = old.replace("      return;", "      if (timelastupdate == -1) {\n"
+                          "        timelastupdate = message.timestamp;\n"
+                          "      }\n"
+                          "      return;")
         return replace_once(source, old, new)
     if filename == MAIN:
         # The ROS2 IMU callback and detached camera update otherwise share
