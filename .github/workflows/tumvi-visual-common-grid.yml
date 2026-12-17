@@ -1,0 +1,42 @@
+name: TUM-VI archived common-grid visual diagnostics
+on:
+  pull_request:
+    paths:
+      - 'scripts/evaluate_tumvi_blackout_pair.py'
+      - 'scripts/evaluate_tumvi_visual_common_grid.py'
+      - 'tests/test_tumvi_visual_common_grid.py'
+      - '.github/workflows/tumvi-visual-common-grid.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]' scipy==1.16.3
+      - run: pytest -q tests/test_tumvi_blackout_pair.py tests/test_tumvi_visual_common_grid.py
+      - name: Fetch pinned evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17098102373/zip" > nominal.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17101787654/zip" > blackout.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17103170267/zip" > dim.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17103903068/zip" > blur.zip
+          curl --fail --proto '=https' --max-time 120 'https://raw.githubusercontent.com/rpng/open_vins/69488123ed9362dd44b6f28e7f4680abbff1442b/ov_data/tum_vi/dataset-room1_512_16.csv' -o reference.csv
+      - run: python -m scripts.evaluate_tumvi_visual_common_grid --nominal nominal.zip --blackout blackout.zip --dim dim.zip --blur blur.zip --reference reference.csv --output evaluation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tumvi-visual-common-grid
+          path: evaluation/visual_common_grid.json
+          if-no-files-found: warn

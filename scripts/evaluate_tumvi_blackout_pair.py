@@ -19,20 +19,24 @@ STOP = ORIGIN + 48_000_000_000
 PAIR_TOL = 5_000
 
 
-def pairs(a,b):
+def pairs(a,b,*,tolerance_ns=PAIR_TOL):
+    if type(tolerance_ns) is not int or tolerance_ns<0:
+        raise ValueError("invalid timestamp tolerance")
     a,b=np.asarray(a,dtype=np.int64),np.asarray(b,dtype=np.int64)
     if a.ndim!=1 or b.ndim!=1 or not len(a) or not len(b) or np.any(np.diff(a)<=0) or np.any(np.diff(b)<=0):
         raise ValueError("invalid camera grids")
     j=np.searchsorted(b,a)
     r=np.minimum(j,len(b)-1);l=np.maximum(j-1,0)
     k=np.where(abs(b[l]-a)<=abs(b[r]-a),l,r)
-    i=np.flatnonzero(abs(b[k]-a)<=PAIR_TOL)
+    i=np.flatnonzero(abs(b[k]-a)<=tolerance_ns)
     if len(np.unique(k[i]))!=len(i):
         raise ValueError("ambiguous timestamp pairing")
     return i,k[i]
 
 
 def load(path,digest,folder,condition):
+    if condition not in {"nominal","blackout","dim","blur"}:
+        raise ValueError("unregistered replay condition")
     checked(path,digest)
     folder.mkdir()
     with ZipFile(path) as z:
@@ -40,9 +44,9 @@ def load(path,digest,folder,condition):
         replay=json.loads(z.read("replay_receipt.json"))
         if bag["sequence"]!="room1" or bag["source"]["archive_sha256"]!=SOURCE_SHA or bag["ground_truth_in_bag"] is not False or replay["test_partition_loaded"] is not False:
             raise ValueError("invalid replay provenance")
-        if condition=="blackout":
+        if condition!="nominal":
             f=json.loads(z.read("fault_receipt.json"))
-            if (f["condition"]!="blackout" or f["start_ns"]!=START or f["end_ns_exclusive"]!=STOP or
+            if (f["condition"]!=condition or replay["condition"]!=condition or f["start_ns"]!=START or f["end_ns_exclusive"]!=STOP or
                 f["imu_unchanged"] is not True or f["output_readback_verified"] is not True or
                 f["outside_episode_camera_messages_copied"] is not True or
                 list(f["changed_frames"].values())!=[160,160] or f["source_bag_sha256"]!=bag["bag_sha256"]):
