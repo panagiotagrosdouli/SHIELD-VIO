@@ -312,6 +312,42 @@ jobs:
           PY
           fi
 
+      - name: Compare discrete Jacobian candidate on identical development input
+        run: |
+          set -euo pipefail
+          sequence=data/euroc/MH_01_easy
+          root=results/real_euroc/MH_01_easy
+          test -f "$root/stereo_pnp/metrics.json"
+          python scripts/run_euroc.py "$sequence" \
+            --output "$root/discrete_jacobian_stereo" \
+            --stereo-pnp --discrete-jacobian
+          python - <<'PY'
+          import csv
+          import json
+          from pathlib import Path
+          root = Path("results/real_euroc/MH_01_easy")
+          arms = [root / "stereo_pnp", root / "discrete_jacobian_stereo"]
+          manifests = [json.loads((a / "experiment_manifest.json").read_text()) for a in arms]
+          if manifests[0]["backend"] != "eskf" or manifests[1]["backend"] != "eskf_discrete_jacobian":
+              raise ValueError("unexpected backend identity")
+          def timestamps(arm):
+              with (arm / "trajectory.csv").open(newline="") as stream:
+                  return [row["frame_timestamp_ns"] for row in csv.DictReader(stream)]
+          if timestamps(arms[0]) != timestamps(arms[1]):
+              raise ValueError("nonidentical output timestamp support")
+          report = {
+              "sequence": "MH_01_easy", "split": "train",
+              "evidence_level": "PUBLIC_DATASET_DEVELOPMENT",
+              "confirmatory": False, "test_partition_loaded": False,
+              "baseline": json.loads((arms[0] / "metrics.json").read_text()),
+              "candidate": json.loads((arms[1] / "metrics.json").read_text()),
+              "identical_output_timestamp_grid": True,
+              "claim_boundary": "One-sequence development comparison; no model selection or generalization claim.",
+          }
+          (root / "discrete_jacobian_comparison.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+          print(json.dumps(report, indent=2))
+          PY
+
       - name: Run experimental correlation-aware stereo ESKF
         run: |
           sequence=data/euroc/MH_01_easy
