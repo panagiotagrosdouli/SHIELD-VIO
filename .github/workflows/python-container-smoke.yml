@@ -1,0 +1,37 @@
+name: Python container synthetic smoke
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - 'constraints/**'
+      - '.github/workflows/python-container-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build --tag shield-vio:smoke .
+      - run: docker run --rm --network none shield-vio:smoke python -m pytest -q
+      - name: Run deterministic smoke and regression gate offline
+        run: |
+          mkdir -p container-evidence
+          docker run --rm --network none -v "$PWD/container-evidence:/evidence" shield-vio:smoke sh -ec '
+            python -m pip freeze > /evidence/environment.txt
+            python -m scripts.run_synthetic_demo --out /evidence/synthetic --seed 7
+            python -m scripts.build_synthetic_benchmark_report /evidence/synthetic --output /evidence/candidate.json
+            python -m scripts.check_benchmark_regression tests/fixtures/benchmarks/synthetic_baseline.json /evidence/candidate.json --max-relative-increase 0.05 --max-absolute-increase 0.01 --output /evidence/regression.json
+          '
+          docker image inspect shield-vio:smoke --format '{{.Id}}' > container-evidence/image-id.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python-container-smoke
+          path: container-evidence/
+          if-no-files-found: warn
