@@ -1,0 +1,40 @@
+name: TUM-VI archived native diagnostic warning pilot
+on:
+  pull_request:
+    paths:
+      - 'scripts/audit_tumvi_native_warning.py'
+      - 'tests/test_tumvi_native_warning.py'
+      - '.github/workflows/tumvi-native-warning.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_tumvi_native_warning.py
+      - name: Fetch pinned native sidecars and pose audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for pair in '17105951820 nominal' '17116311148 low' '17113848583 high' '17107430482 pose-report'; do
+            read -r id name <<< "$pair"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$name.zip"
+          done
+      - run: python -m scripts.audit_tumvi_native_warning --nominal nominal.zip --low low.zip --high high.zip --pose-report pose-report.zip --output evaluation/native_warning.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tumvi-native-warning
+          path: evaluation/native_warning.json
+          if-no-files-found: warn
