@@ -8,17 +8,18 @@ from pathlib import Path
 
 import numpy as np
 
-from scripts.audit_openvins_telemetry import parse, sha
+from scripts.audit_openvins_telemetry import parse, sha, validate_development_identity
 from shield_vio.experiments.openvins_adapter import _parse_states
 from shield_vio.health.openvins_telemetry import MAX_AGE_NS, MIN_LAG_NS, NAMES, align, frame_rows
 
 
-def build(root, output):
+def build(root, output, *, sequence="MH_01_easy", split="train"):
+    validate_development_identity(sequence, split)
     report = json.loads((root / "audit/telemetry_audit.json").read_text())
     partial = report["schema_version"] == "SHIELD_VIO_OPENVINS_SERIAL_TELEMETRY_AUDIT_V2"
     if (not partial and report["schema_version"] != "SHIELD_VIO_OPENVINS_SERIAL_TELEMETRY_AUDIT_V1"
             or (partial and report.get("partial_camera_policy") != "absent observation is missing, never a zero count")
-            or report["sequence"] != "MH_01_easy" or report["split"] != "train"
+            or report["sequence"] != sequence or report["split"] != split
             or not report["baseline_export_exact_match"] or report["confirmatory"]
             or report["training_authorized"] or report["test_partition_loaded"]
             or report["canonical_features_changed"]):
@@ -75,7 +76,7 @@ def build(root, output):
                            else "SHIELD_VIO_OPENVINS_TELEMETRY_SIDECAR_V1"),
         "source_audit_sha256": sha(root / "audit/telemetry_audit.json"),
         "source_log_sha256": sha(log), "feature_csv_sha256": sha(path),
-        "grid": "instrumented_state_camera_clock", "sequence": "MH_01_easy", "split": "train",
+        "grid": "instrumented_state_camera_clock", "sequence": sequence, "split": split,
         "rows": len(grid), "source_frames": len(ts), "min_lag_ns": MIN_LAG_NS,
         "max_age_ns": MAX_AGE_NS, "prefix_invariance": True,
         "coverage": {n: float(full.valid[:, i].mean()) for i, n in enumerate(NAMES)},
@@ -91,8 +92,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--sequence", default="MH_01_easy")
+    parser.add_argument("--split", default="train")
     args = parser.parse_args()
-    build(args.root, args.output)
+    build(args.root, args.output, sequence=args.sequence, split=args.split)
 
 
 if __name__ == "__main__":

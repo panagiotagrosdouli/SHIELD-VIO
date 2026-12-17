@@ -83,7 +83,13 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def audit(root, output, *, allow_partial_camera=False):
+def validate_development_identity(sequence, split):
+    if (sequence, split) not in {("MH_01_easy","train"), ("room1","development_smoke_only")}:
+        raise ValueError("unregistered telemetry development source")
+
+
+def audit(root, output, *, allow_partial_camera=False, sequence="MH_01_easy", split="train"):
+    validate_development_identity(sequence, split)
     baseline, instrumented = (root / name / "clean/raw" for name in ("baseline", "instrumented"))
     equality = {name: {"baseline_sha256": sha(baseline / name),
                        "instrumented_sha256": sha(instrumented / name)}
@@ -111,7 +117,7 @@ def audit(root, output, *, allow_partial_camera=False):
     report = {
         "schema_version": ("SHIELD_VIO_OPENVINS_SERIAL_TELEMETRY_AUDIT_V2" if allow_partial_camera
                            else "SHIELD_VIO_OPENVINS_SERIAL_TELEMETRY_AUDIT_V1"),
-        "sequence": "MH_01_easy", "split": "train", "baseline_export_exact_match": exact,
+        "sequence": sequence, "split": split, "baseline_export_exact_match": exact,
         "state_export_hashes": equality, "instrumented_log_sha256": sha(log),
         "stereo_timestamps": sum(all((t, c) in tracks for c in (0, 1)) for t in {t for t, _ in tracks}), "msckf_calls": len(updates),
         "nis_samples": sum(len(u["nis"]) for u in updates.values()),
@@ -137,8 +143,11 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--allow-partial-camera", action="store_true")
+    parser.add_argument("--sequence", default="MH_01_easy")
+    parser.add_argument("--split", default="train")
     args = parser.parse_args()
-    audit(args.root, args.output, allow_partial_camera=args.allow_partial_camera)
+    audit(args.root, args.output, allow_partial_camera=args.allow_partial_camera,
+          sequence=args.sequence, split=args.split)
 
 
 if __name__ == "__main__":
