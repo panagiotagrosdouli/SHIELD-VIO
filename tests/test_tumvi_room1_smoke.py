@@ -31,3 +31,17 @@ def test_select_metadata_without_extracting(tmp_path):
             archive.addfile(entry, io.BytesIO(b"abc"))
     assert set(read_metadata(path)) == NEEDED
     assert list(tmp_path.iterdir()) == [path]
+
+def test_tumvi_mocap_not_euroc_groundtruth(tmp_path):
+    assert "mocap0/data.csv" in NEEDED
+    assert "state_groundtruth_estimate0/data.csv" not in NEEDED
+    path = tmp_path / "wrong_layout.tar"
+    with tarfile.open(path, "w") as archive:
+        for key in NEEDED:
+            if key == "mocap0/data.csv":
+                key = "state_groundtruth_estimate0/data.csv"
+            entry = tarfile.TarInfo("dataset/mav0/" + key)
+            entry.size = 3
+            archive.addfile(entry, io.BytesIO(b"abc"))
+    with pytest.raises(ValueError, match="mocap0/data.csv"):
+        read_metadata(path)

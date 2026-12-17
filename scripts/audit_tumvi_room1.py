@@ -22,7 +22,7 @@ from scripts.verify_tumvi_inventory import verify
 SEQUENCE = "room1"
 MAX_BYTES = 8 * 1024**3
 MAX_METADATA = 32 * 1024**2
-STREAMS = ("cam0", "cam1", "imu0", "state_groundtruth_estimate0")
+STREAMS = ("cam0", "cam1", "imu0", "mocap0")
 NEEDED = {f"{s}/data.csv" for s in STREAMS} | {
     f"{s}/sensor.yaml" for s in STREAMS[:3]
 }
@@ -95,7 +95,7 @@ def read_metadata(path):
             with archive.extractfile(member) as stream:
                 result[key] = stream.read(MAX_METADATA + 1)
     if set(result) != NEEDED or len(prefixes) != 1:
-        raise ValueError("missing or ambiguous mav0 metadata")
+        raise ValueError(f"missing or ambiguous mav0 metadata: missing={sorted(NEEDED - set(result))}, prefixes={len(prefixes)}")
     return result
 
 
@@ -140,7 +140,7 @@ def audit(metadata):
                                "distortion_model": data.get("distortion_model"),
                                "resolution": data.get("resolution")}
     stereo_matches = len(np.intersect1d(times["cam0"], times["cam1"], assume_unique=True))
-    gt = times["state_groundtruth_estimate0"]
+    gt = times["mocap0"]
     begin = max(int(times[s][0]) for s in STREAMS)
     end = min(int(times[s][-1]) for s in STREAMS)
     if begin >= end:
@@ -162,16 +162,27 @@ def main():
     archive = args.output / row["archive_name"]
     try:
         hashes = fetch_archive(row, archive)
+        report = {"schema_version": "SHIELD_VIO_TUMVI_ROOM1_ARCHIVE_RECEIPT_V1",
+                  "sequence": SEQUENCE, "role": "development_smoke_only",
+                  "archive": hashes, "inventory": verification,
+                  "archive_bytes_verified": True, "metadata_verified": False,
+                  "test_partition_loaded": False, "confirmatory": False}
+        (args.output / "archive_receipt.json").write_text(json.dumps(report, indent=2) + "\n")
+        print(json.dumps(report, indent=2), flush=True)
         metadata = audit(read_metadata(archive))
         report = {"schema_version": "SHIELD_VIO_TUMVI_ROOM1_SMOKE_V1",
                   "sequence": SEQUENCE, "role": "development_smoke_only",
                   "inventory": verification, "archive": hashes, **metadata,
-                  "archive_bytes_verified": True, "split_registry_frozen": False,
+                  "archive_bytes_verified": True, "metadata_verified": True, "split_registry_frozen": False,
                   "test_partition_loaded": False, "confirmatory": False,
                   "replay_executed": False, "training_authorized": False,
                   "claim_boundary": "Archive and selected metadata only; not image integrity, full GT coverage or estimator accuracy."}
         (args.output / "receipt.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
         print(json.dumps(report, indent=2, allow_nan=False))
+    except Exception as exc:
+        (args.output / "failure.json").write_text(json.dumps({"error": str(exc), "type": type(exc).__name__,
+            "sequence": SEQUENCE, "confirmatory": False}, indent=2) + "\n")
+        raise
     finally:
         archive.unlink(missing_ok=True)
 
