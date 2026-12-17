@@ -1,0 +1,42 @@
+name: Archived OpenVINS native spectral support
+on:
+  pull_request:
+    paths:
+      - 'scripts/audit_openvins_native_spectral_support.py'
+      - 'tests/test_openvins_native_spectral_support.py'
+      - '.github/workflows/openvins-native-spectral-support.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_openvins_native_spectral_support.py
+      - name: Fetch pinned failed source artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49239598821" | jq -e '.conclusion == "failure" and .head_sha == "afdfa013545b9acfd38d24c8eb8a3a365b3d76ed"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16729703696" | jq -e '.expired == false and .workflow_run.id == 49239598821 and .digest == "sha256:52fce4fcc7c1b2ab3329a5b675266d05eb3aee70f77e984f1213a0f3437345c4"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16729703696/zip" > source.zip
+          echo "52fce4fcc7c1b2ab3329a5b675266d05eb3aee70f77e984f1213a0f3437345c4  source.zip" | sha256sum -c -
+          unzip -q source.zip -d source
+      - run: python -m scripts.audit_openvins_native_spectral_support --root source --archive source.zip --output joint-support
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: openvins-native-spectral-support
+          path: joint-support/
+          if-no-files-found: warn
+          retention-days: 30
