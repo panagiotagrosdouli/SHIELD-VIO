@@ -20,6 +20,7 @@ from scripts.inventory_tumvi_sources import permitted
 from scripts.verify_tumvi_inventory import verify
 
 SEQUENCE = "room1"
+DEVELOPMENT_ROOMS = ("room1", "room2", "room3", "room4")
 MAX_BYTES = 8 * 1024**3
 MAX_METADATA = 32 * 1024**2
 STREAMS = ("cam0", "cam1", "imu0", "mocap0")
@@ -42,17 +43,24 @@ class ArchiveRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def select_room1(inventory_zip):
+def select_development_room(inventory_zip, sequence):
+    if sequence not in DEVELOPMENT_ROOMS:
+        raise ValueError("not a registered development metadata sequence")
     verification = verify(inventory_zip)
     with ZipFile(inventory_zip) as z:
         inventory = json.loads(z.read("tumvi_source_inventory.json"))
-    row = next(r for r in inventory["sequences"] if r["sequence"] == SEQUENCE)
+    row = next(r for r in inventory["sequences"] if r["sequence"] == sequence)
     return row, verification
 
 
-def fetch_archive(row, dest):
+def select_room1(inventory_zip):
+    return select_development_room(inventory_zip, SEQUENCE)
+
+
+def fetch_archive(row, dest, *, sequence=SEQUENCE):
     name = row["archive_name"]
-    if row["sequence"] != SEQUENCE or name != "dataset-room1_512_16.tar":
+    if (sequence not in DEVELOPMENT_ROOMS or row["sequence"] != sequence
+            or name != f"dataset-{sequence}_512_16.tar"):
         raise ValueError("only the designated development smoke sequence is allowed")
     if not allowed_archive(row["archive_url"], name):
         raise ValueError("invalid archive URL")
@@ -154,24 +162,28 @@ def audit(metadata):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sequence", choices=DEVELOPMENT_ROOMS, default=SEQUENCE)
     parser.add_argument("--inventory", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
-    row, verification = select_room1(args.inventory)
+    sequence = args.sequence
+    row, verification = select_development_room(args.inventory, sequence)
     archive = args.output / row["archive_name"]
     try:
-        hashes = fetch_archive(row, archive)
-        report = {"schema_version": "SHIELD_VIO_TUMVI_ROOM1_ARCHIVE_RECEIPT_V1",
-                  "sequence": SEQUENCE, "role": "development_smoke_only",
+        hashes = fetch_archive(row, archive, sequence=sequence)
+        report = {"schema_version": ("SHIELD_VIO_TUMVI_ROOM1_ARCHIVE_RECEIPT_V1" if sequence == SEQUENCE
+                                   else "SHIELD_VIO_TUMVI_DEVELOPMENT_ARCHIVE_RECEIPT_V1"),
+                  "sequence": sequence, "role": ("development_smoke_only" if sequence == SEQUENCE else "development_metadata_only"),
                   "archive": hashes, "inventory": verification,
                   "archive_bytes_verified": True, "metadata_verified": False,
                   "test_partition_loaded": False, "confirmatory": False}
         (args.output / "archive_receipt.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(report, indent=2), flush=True)
         metadata = audit(read_metadata(archive))
-        report = {"schema_version": "SHIELD_VIO_TUMVI_ROOM1_SMOKE_V1",
-                  "sequence": SEQUENCE, "role": "development_smoke_only",
+        report = {"schema_version": ("SHIELD_VIO_TUMVI_ROOM1_SMOKE_V1" if sequence == SEQUENCE
+                                   else "SHIELD_VIO_TUMVI_DEVELOPMENT_SMOKE_V1"),
+                  "sequence": sequence, "role": ("development_smoke_only" if sequence == SEQUENCE else "development_metadata_only"),
                   "inventory": verification, "archive": hashes, **metadata,
                   "archive_bytes_verified": True, "metadata_verified": True, "split_registry_frozen": False,
                   "test_partition_loaded": False, "confirmatory": False,
@@ -181,7 +193,7 @@ def main():
         print(json.dumps(report, indent=2, allow_nan=False))
     except Exception as exc:
         (args.output / "failure.json").write_text(json.dumps({"error": str(exc), "type": type(exc).__name__,
-            "sequence": SEQUENCE, "confirmatory": False}, indent=2) + "\n")
+            "sequence": sequence, "confirmatory": False}, indent=2) + "\n")
         raise
     finally:
         archive.unlink(missing_ok=True)
