@@ -49,3 +49,10 @@ heuristic supervisor is not a calibrated probability. Even all engineering
 gates passing does not establish statistical superiority, generalization, or
 the frozen H1–H5 research claims. Those require the separate registered
 predictor, calibration and held-out evaluation protocol.
+
+
+## Candidate startup correction (2026-12-16)
+
+The failed matched mission run [49267836542](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49267836542) records no accepted fused odometry, no map frame, and no started mission in all four arms. Inspection of pinned upstream OpenVINS shows a plausible stationary startup deadlock: successful ZUPT updates return before the ordinary camera-update bookkeeping sets `timelastupdate`, while `initialized()` requires that bookkeeping. The ROS2 visualization/export gate now permits a genuine successful ZUPT-corrected state as well as an ordinary corrected state, without changing upstream initialization semantics elsewhere or injecting motion, truth or synthetic odometry. Stationary corrected output is not evidence of moving visual-inertial accuracy. Runtime confirmation remains required.
+
+Next gate: inspect accepted corrected timestamps, map and Nav2 readiness in a new run, then evaluate the existing four-arm mission. Preserve any failed arms and the frozen research protocol. No claim promotion or held-out access.

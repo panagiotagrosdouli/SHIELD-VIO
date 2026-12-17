@@ -18,7 +18,8 @@ REPLACEMENTS = {
 HEADER = "ov_msckf/src/ros/ROS2Visualizer.h"
 CPP = "ov_msckf/src/ros/ROS2Visualizer.cpp"
 MAIN = "ov_msckf/src/run_subscribe_msckf.cpp"
-FILES = (HEADER, "ov_msckf/src/ros/ROSVisualizerHelper.h", CPP, MAIN)
+MANAGER = "ov_msckf/src/core/VioManager.h"
+FILES = (HEADER, "ov_msckf/src/ros/ROSVisualizerHelper.h", CPP, MAIN, MANAGER)
 
 
 def expected(original):
@@ -34,14 +35,39 @@ def replace_once(text, old, new):
 
 
 def runtime_export(filename, source):
-    """Export the camera-corrected filter state, not an independent estimator."""
+    """Export the corrected filter state, including genuine stationary ZUPT updates."""
+    if filename == MANAGER:
+        # The upstream initialized() predicate also requires a completed normal
+        # camera update. Stationary ZUPT returns before setting timelastupdate,
+        # so a robot waiting for navigation readiness can otherwise deadlock.
+        # Keep the original predicate for other upstream consumers. Only allow
+        # visualization/export after a successful ZUPT or a normal update.
+        old = "  bool initialized() { return is_initialized_vio && timelastupdate != -1; }"
+        return replace_once(
+            source, old, old + "\n  bool has_corrected_state() { return is_initialized_vio && "
+            "(timelastupdate != -1 || did_zupt_update); }"
+        )
     if filename == HEADER:
         old = "  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_odomimu;"
         return replace_once(source, old, old + "\n  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_shield_fused_odom;")
     if filename == CPP:
+        # Scope the relaxed publication gate to visualize(), leaving propagated
+        # odometry and the estimator's own initialization semantics untouched.
+        start = source.index("void ROS2Visualizer::visualize() {")
+        end = source.index("void ROS2Visualizer::visualize_odometry(", start)
+        visualize = source[start:end]
+        visualize = replace_once(
+            visualize,
+            "last_visualization_timestamp == _app->get_state()->_timestamp && _app->initialized()",
+            "last_visualization_timestamp == _app->get_state()->_timestamp && _app->has_corrected_state()",
+        )
+        visualize = replace_once(
+            visualize, "if (!_app->initialized())", "if (!_app->has_corrected_state())"
+        )
+        source = source[:start] + visualize + source[end:]
         old = '  pub_odomimu = node->create_publisher<nav_msgs::msg::Odometry>("odomimu", 2);'
         source = replace_once(source, old, old + '\n  pub_shield_fused_odom = node->create_publisher<nav_msgs::msg::Odometry>("shield_fused_odom", 20);')
-        # publish_state() already exports the corrected pose and its covariance.
+        # publish_state() exports the corrected pose and covariance, including ZUPT.
         # Export the actual filter velocity in the body frame as well. Angular
         # velocity is not a filter state; mark it unknown, not zero uncertainty.
         old = "  pub_poseimu->publish(poseIinM);"
