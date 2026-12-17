@@ -1,0 +1,39 @@
+name: TUM-VI archived matched blackout diagnostic
+on:
+  pull_request:
+    paths:
+      - 'scripts/evaluate_tumvi_blackout_pair.py'
+      - 'tests/test_tumvi_blackout_pair.py'
+      - '.github/workflows/tumvi-blackout-comparison.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]' scipy==1.16.3
+      - run: pytest -q tests/test_tumvi_blackout_pair.py
+      - name: Fetch pinned nominal and degraded evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17098102373/zip" > nominal.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17101787654/zip" > blackout.zip
+          curl --fail --proto '=https' --max-time 120 'https://raw.githubusercontent.com/rpng/open_vins/69488123ed9362dd44b6f28e7f4680abbff1442b/ov_data/tum_vi/dataset-room1_512_16.csv' -o reference.csv
+      - run: python -m scripts.evaluate_tumvi_blackout_pair --nominal nominal.zip --blackout blackout.zip --reference reference.csv --output evaluation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tumvi-blackout-comparison
+          path: evaluation/blackout_comparison.json
+          if-no-files-found: warn
