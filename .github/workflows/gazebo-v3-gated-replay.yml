@@ -106,7 +106,7 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
-          a = json.loads(Path('v2_replay/input/config_hashes.json').read_text())
+          a = json.loads(Path('v2_replay/results/input/config_hashes.json').read_text())
           b = json.loads(Path('results/input/clean/config_hashes.json').read_text())
           assert a == b, 'V2 and V3 estimator configuration differs'
           PY
