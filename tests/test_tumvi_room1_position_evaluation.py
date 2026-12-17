@@ -27,3 +27,10 @@ def test_strict_reference_schema():
     assert parse_reference(raw)[0].tolist() == [1,2,3]
     with pytest.raises(ValueError):
         parse_reference(raw.replace(b"1,0,0,0,1,0,0,0",b"1,0,0,0,0,0,0,0"))
+
+
+def test_source_pins_have_full_sha256_length():
+    from scripts.evaluate_tumvi_room1_openvins import validate_sha256_pins, REFERENCE_SHA
+    validate_sha256_pins()
+    # Independently observed native mocap0/data.csv digest, run 50014064259.
+    assert REFERENCE_SHA == "24c577e2dcddcd54a4b5d9d988277d00b3b1b64785033bce93775da75eb95fa5"

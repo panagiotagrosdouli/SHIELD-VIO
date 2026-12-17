@@ -6,6 +6,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -16,7 +17,7 @@ from shield_vio.evaluation.trajectory_metrics import align_positions_se3
 from shield_vio.experiments.openvins_adapter import _parse_states
 
 REPLAY_SHA = "56b8540703649ed73cbf7d0f7efaedca5e79d7dab93e2f811fbbb4b8a9cdd977"
-REFERENCE_SHA = "24c577e2dcddcd54a4b5d9d988277d00b3b1b64785033bce93775daeb95fa5"
+REFERENCE_SHA = "24c577e2dcddcd54a4b5d9d988277d00b3b1b64785033bce93775da75eb95fa5"
 SOURCE_SHA = "20354392eab5cc82c9770ed29cf0130c5acce0db54a257571499008fb34c398f"
 HEADER = ("#timestamp [ns]", "p_RS_R_x [m]", "p_RS_R_y [m]", "p_RS_R_z [m]",
           "q_RS_w []", "q_RS_x []", "q_RS_y []", "q_RS_z []")
@@ -24,6 +25,12 @@ HEADER = ("#timestamp [ns]", "p_RS_R_x [m]", "p_RS_R_y [m]", "p_RS_R_z [m]",
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def validate_sha256_pins():
+    for value in (REPLAY_SHA, REFERENCE_SHA, SOURCE_SHA):
+        if re.fullmatch(r"[0-9a-f]{64}", value) is None:
+            raise ValueError("invalid pinned SHA-256 literal")
 
 
 def parse_reference(raw):
@@ -93,6 +100,7 @@ def main():
     parser.add_argument("--reference", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    validate_sha256_pins()
     args.output.mkdir(parents=True, exist_ok=False)
     if digest(args.replay.read_bytes()) != REPLAY_SHA:
         raise ValueError("unexpected replay artifact SHA")
