@@ -28,7 +28,15 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16606045626" | jq -e '.expired == false and .workflow_run.id == 48948591676 and .digest == "sha256:9898251a2424ad3cb94369b20bab17a8224d507863dd6c6bc99f5f903ae0b1d2"'
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16606045626/zip" > inventory.zip
-      - run: python -m scripts.audit_tumvi_room1 --inventory inventory.zip --output room1-audit
+      - name: Acquire pinned OpenVINS reference calibration
+        run: |
+          set -euo pipefail
+          mkdir -p calibration
+          base=https://raw.githubusercontent.com/rpng/open_vins/69488123ed9362dd44b6f28e7f4680abbff1442b/config/tum_vi
+          for name in kalibr_imucam_chain.yaml kalibr_imu_chain.yaml; do
+            curl --fail --proto '=https' --max-time 60 "$base/$name" -o "calibration/$name"
+          done
+      - run: python -m scripts.audit_tumvi_room1 --inventory inventory.zip --output room1-audit --calibration-dir calibration
       - uses: actions/upload-artifact@v4
         if: always()
         with:

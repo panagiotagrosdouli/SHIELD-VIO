@@ -84,7 +84,7 @@ def fetch_archive(row, dest, *, sequence=SEQUENCE):
             "archive_sha256": sha.hexdigest()}
 
 
-def read_metadata(path):
+def read_metadata(path, *, external_calibration=False):
     """Read selected regular-file metadata only; never extract the tar archive."""
     result = {}
     prefixes = set()
@@ -102,9 +102,44 @@ def read_metadata(path):
             prefixes.add(parts[:-2])
             with archive.extractfile(member) as stream:
                 result[key] = stream.read(MAX_METADATA + 1)
-    if set(result) != NEEDED or len(prefixes) != 1:
-        raise ValueError(f"missing or ambiguous mav0 metadata: missing={sorted(NEEDED - set(result))}, prefixes={len(prefixes)}")
+    required = {f"{stream}/data.csv" for stream in STREAMS} if external_calibration else NEEDED
+    if not required.issubset(result) or len(prefixes) != 1:
+        raise ValueError(f"missing or ambiguous mav0 metadata: missing={sorted(required - set(result))}, prefixes={len(prefixes)}")
     return result
+
+
+def pinned_openvins_calibration(directory):
+    """Validate separately sourced OpenVINS calibration; not archive-native metadata."""
+    expected = {"kalibr_imucam_chain.yaml": "4c47b0a2184f2d3bc42af0384eae6eedd0fe98fa",
+                "kalibr_imu_chain.yaml": "0b9bca85414922d7d299ccaf3089b5193e50c584"}
+    parsed, hashes = {}, {}
+    for name, blob in expected.items():
+        raw = (directory / name).read_bytes()
+        if hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest() != blob:
+            raise ValueError("pinned OpenVINS calibration blob mismatch")
+        hashes[name] = hashlib.sha256(raw).hexdigest()
+        parsed.update(yaml.safe_load(raw.decode().split("\n", 1)[1]))
+    normalized = {}
+    for stream in STREAMS[:3]:
+        data = parsed[stream]
+        if stream.startswith("cam"):
+            if data["resolution"] != [512, 512] or data["distortion_model"] != "equidistant":
+                raise ValueError("unexpected calibration variant")
+            # OpenVINS T_cam_imu maps IMU to camera; T_BS maps sensor to IMU.
+            transform = np.linalg.inv(np.asarray(data["T_cam_imu"], dtype=float))
+        else:
+            transform = np.asarray(data["T_i_b"], dtype=float)
+            if not np.allclose(transform, np.eye(4)):
+                raise ValueError("unexpected IMU reference frame")
+        normalized[f"{stream}/sensor.yaml"] = yaml.safe_dump({
+            "T_BS": {"rows": 4, "cols": 4, "data": transform.ravel().tolist()},
+            "sensor_type": "camera" if stream.startswith("cam") else "imu",
+            **{k: data[k] for k in ("camera_model", "distortion_model", "resolution") if k in data}
+        }).encode()
+    return normalized, {"source": "OpenVINS reference configuration, not native archive calibration",
+                        "revision": "69488123ed9362dd44b6f28e7f4680abbff1442b",
+                        "raw_sha256": hashes, "git_blob_sha1": expected,
+                        "photometric_calibration_verified": False}
 
 
 def timestamp_summary(data):
@@ -163,6 +198,7 @@ def audit(metadata):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sequence", choices=DEVELOPMENT_ROOMS, default=SEQUENCE)
+    parser.add_argument("--calibration-dir", type=Path)
     parser.add_argument("--inventory", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -180,7 +216,16 @@ def main():
                   "test_partition_loaded": False, "confirmatory": False}
         (args.output / "archive_receipt.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(report, indent=2), flush=True)
-        metadata = audit(read_metadata(archive))
+        selected = read_metadata(archive, external_calibration=args.calibration_dir is not None)
+        provenance = {"source": "native archive sensor.yaml"}
+        if args.calibration_dir is not None:
+            external, provenance = pinned_openvins_calibration(args.calibration_dir)
+            present = set(selected) & set(external)
+            if present:
+                raise ValueError("unexpected mixed native and external calibration")
+            selected.update(external)
+        metadata = audit(selected)
+        metadata["calibration_provenance"] = provenance
         report = {"schema_version": ("SHIELD_VIO_TUMVI_ROOM1_SMOKE_V1" if sequence == SEQUENCE
                                    else "SHIELD_VIO_TUMVI_DEVELOPMENT_SMOKE_V1"),
                   "sequence": sequence, "role": ("development_smoke_only" if sequence == SEQUENCE else "development_metadata_only"),
