@@ -1,0 +1,7 @@
+# ESKF discrete transition diagnostic
+
+The existing nominal map holds specific force at the initial attitude during each IMU interval: p' = p + v dt + 0.5 (R a + g) dt^2, v' = v + (R a + g) dt, R' = R Exp(phi), phi = (omega - b_g) dt. For right attitude perturbations the derivative includes F_pθ = -0.5 R[a]x dt^2, F_pba = -0.5 R dt^2, F_θθ = Exp(phi)^T and F_θbg = -J_r(phi) dt. These terms are missing or first-order approximated in the legacy covariance transition. The candidate uses the exact derivative of this specific discrete nominal map, not an exact continuous-time inertial integrator.
+
+All 15 derivative columns are compared against central finite differences over fixed synthetic states, including nonzero angular rates. The opt-in backend preserves the nominal map and legacy process-noise discretization; it does not change the default estimator, the stochastic-cloning path, the synthetic baseline or the frozen protocol. Qd consistency and attitude reset covariance remain separate work items.
+
+Development-only comparison after CI: use identical MH_01_easy source, configuration, seed and initialization for legacy stereo PnP and the candidate (`python -m scripts.run_euroc ... --stereo-pnp --discrete-jacobian`), retain both artifacts and failures. The experiment manifest identifies the candidate backend. Evaluate ATE/RPE, NIS and covariance consistency separately. No claimed real accuracy improvement; no held-out access or tuning on test. This is a prospective candidate, not confirmation of the root cause of divergence.
