@@ -30,6 +30,13 @@ ROOMS = {
         "reference_sha": "7fe5023521d9adc57dd999c600462328cec54c76f762ee507c85165a509d45de",
         "states": 2738, "reference_rows": 15200, "camera_pairs": 2821,
     },
+    "room4": {
+        "artifact_id": 17102315847,
+        "replay_sha": "8ab69c1f6f35b25c32610a524ae07a81be4cb76087bbdba542b912a63b26186c",
+        "source_sha": "2c3633407693988cf24faef5f874cba08bbc3c2d2ec1168c86b6da55ae9f2e68",
+        "reference_sha": "073a3e957efa8ff638ea41402cac9654b40897631d566a3ffee090208597db2a",
+        "states": 2137, "reference_rows": 13075, "camera_pairs": 2228,
+    },
 }
 
 
