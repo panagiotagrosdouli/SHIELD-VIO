@@ -1,0 +1,50 @@
+name: TUM-VI archived room2 and room3 pose evaluation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/tumvi-development-pose-evaluation.yml'
+      - 'scripts/evaluate_tumvi_development_poses.py'
+      - 'tests/test_tumvi_development_pose_evaluation.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sequence: room2
+            artifact: 17101235152
+          - sequence: room3
+            artifact: 17101026712
+    env:
+      SEQUENCE: ${{ matrix.sequence }}
+      ARTIFACT: ${{ matrix.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]' scipy==1.16.3
+      - run: pytest -q tests/test_tumvi_pose_crosscheck.py tests/test_tumvi_development_pose_evaluation.py
+      - name: Fetch registered replay and reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT" | jq -e '.expired == false and .workflow_run.id == 50018731468'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > replay.zip
+          curl --fail --proto '=https' --max-time 120 "https://raw.githubusercontent.com/rpng/open_vins/69488123ed9362dd44b6f28e7f4680abbff1442b/ov_data/tum_vi/dataset-${SEQUENCE}_512_16.csv" -o reference.csv
+      - run: python -m scripts.evaluate_tumvi_development_poses --sequence "$SEQUENCE" --replay replay.zip --reference reference.csv --output evaluation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tumvi-pose-evaluation-${{ matrix.sequence }}
+          path: evaluation/pose_evaluation.json
+          if-no-files-found: warn
