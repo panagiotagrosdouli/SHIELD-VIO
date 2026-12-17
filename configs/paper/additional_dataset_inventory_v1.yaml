@@ -1,0 +1,37 @@
+schema_version: SHIELD_VIO_ADDITIONAL_DATASET_INVENTORY_V1
+review_date: '2026-12-17'
+status: metadata_only
+confirmatory: false
+training_authorized: false
+datasets:
+  uzh_fpv:
+    source: https://fpv.ifi.uzh.ch/datasets/
+    license: CC-BY-NC-SA-3.0
+    public_reference_flights:
+      indoor_forward: [3, 5, 6, 7, 9, 10]
+      indoor_45: [2, 4, 9, 12, 13, 14]
+      outdoor_forward: [1, 3, 5]
+      outdoor_45: [1]
+    reference_limit: Leica position reference; orientation unreliable, use position ATE only until independently justified
+    development_metadata_only: indoor_forward_5
+    sensor_variant: snapdragon
+    source_url: https://rpg.ifi.uzh.ch/datasets/uzh-fpv-newer-versions/v2/indoor_forward_5_snapdragon_with_gt.bag
+    source_sha256: null
+    source_identity: observed_unfrozen_on_first_success
+    other_recordings: unassigned_no_access
+  openloris_scene:
+    source: https://github.com/lifelong-robotic-vision/OpenLORIS-Scene/blob/master/download.md
+    current_mirror: https://huggingface.co/datasets/shixuesong/openloris-scene
+    license: CC-BY-ND-4.0
+    scene_counts: {office: 7, corridor: 5, home: 5, cafe: 2, market: 3}
+    reference: {office: optitrack, corridor: offline_lidar_slam, home: offline_lidar_slam, cafe: offline_lidar_slam, market: offline_lidar_slam}
+    access: metadata_only_no_sample_download
+    derivative_data_redistribution: prohibited_without_permission
+  four_seasons:
+    source: https://4seasons-dataset.com/documentation
+    license_source: https://4seasons-dataset.com/dataset
+    license: CC-BY-NC-SA-4.0
+    declared_recordings: 30
+    access: registration_and_academic_purpose_required
+    reference: GNSSPoses is fused keyframe reference; raw NMEA requires quality and frame audit
+    sample_download_authorized: false
