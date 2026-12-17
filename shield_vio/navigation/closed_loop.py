@@ -45,13 +45,25 @@ class NavigationShield:
     def __init__(self, dwell_steps: int = 2, release_margin: float = 0.08) -> None:
         if dwell_steps < 1:
             raise ValueError("dwell_steps must be positive")
+        if not np.isfinite(release_margin) or not 0 <= release_margin < 0.28:
+            raise ValueError("release_margin must be finite and in [0, 0.28)")
         self.dwell_steps = dwell_steps
         self.release_margin = release_margin
         self.state = ShieldState.NORMAL
         self._age = 0
 
+    @staticmethod
+    def _valid_health(x: ShieldInputs) -> bool:
+        normalized = (x.failure_probability, x.visual_quality, x.imu_health)
+        return (all(np.isfinite(v) and 0 <= v <= 1 for v in normalized)
+                and np.isfinite(x.covariance_trace) and x.covariance_trace >= 0
+                and x.shift_state in {"IN_DISTRIBUTION", "POSSIBLE_SHIFT",
+                                      "CONFIRMED_SHIFT", "SEVERE_SHIFT"})
+
     def _candidate(self, x: ShieldInputs) -> ShieldState:
-        p = float(np.clip(x.failure_probability, 0.0, 1.0))
+        if not self._valid_health(x):
+            return ShieldState.EMERGENCY_STOP
+        p = float(x.failure_probability)
         if x.sensors_stale or p >= 0.98:
             return ShieldState.EMERGENCY_STOP
         if p >= 0.90 or x.imu_health < 0.15:
@@ -105,6 +117,8 @@ class NavigationShield:
             f"cov_trace={x.covariance_trace:.3f}; visual_quality={x.visual_quality:.3f}; "
             f"imu_health={x.imu_health:.3f}; shift={x.shift_state}"
         )
+        if not self._valid_health(x):
+            reason = "invalid or unknown health input; " + reason
         return ShieldOutput(self.state, speed, recovery, reason)
 
 
