@@ -1,0 +1,47 @@
+schema_version: SHIELD_VIO_EXPANDED_COVERAGE_PROPOSAL_V1
+status: prospective_not_frozen
+confirmatory: false
+training_authorized: false
+test_partition_loaded: false
+datasets:
+  euroc:
+    target_recordings: [11, 11]
+    source: https://projects.asl.ethz.ch/datasets/euroc-mav/
+    existing_split: configs/paper/public_dataset_splits.yaml
+    status: existing_development
+  tumvi:
+    target_recordings: [28, 28]
+    source: https://cvg.cit.tum.de/data/datasets/visual-inertial-dataset
+    development_metadata_only: [room1, room2, room3, room4]
+    reserve_no_access: [room5, room6]
+    remaining_families: unassigned_no_access
+    declared_full_reference_room_count: 6
+    declared_endpoint_reference_count: 22
+    status: development_archive_audit
+  uzh_fpv:
+    target_recordings: [10, 15]
+    source: https://fpv.ifi.uzh.ch/datasets/
+    status: source_review_only
+    reference: public_leica_only
+    group: physical_flight_not_sensor_export
+  openloris_scene:
+    target_recordings: [10, 15]
+    source: https://lifelong-robotic-vision.github.io/dataset/scene
+    status: source_review_only
+    reference: mocap_or_lidar_slam_separate
+    group: scene
+  four_seasons:
+    target_recordings: [10, 15]
+    source: https://4seasons-dataset.com/documentation
+    status: source_review_only
+    reference: rtk_gnss_or_fused_reference_separate
+    group: route_and_recording_session
+rules:
+  physical_sequence_is_cluster: true
+  conditions_and_seeds_inherit_parent_split: true
+  no_partial_reference_as_full_trajectory: true
+  no_test_access_before_protocol_freeze: true
+  no_ground_truth_as_predictor_feature: true
+  retain_failed_and_zero_event_runs: true
+  primary_inference_group_by_physical_sequence: true
+  no_performance_claim_from_inventory: true
