@@ -1,6 +1,7 @@
 """Risk-aware safety shield."""
 from __future__ import annotations
 from dataclasses import dataclass
+import math
 from enum import Enum
 
 class ShieldAction(str, Enum):
@@ -23,6 +24,8 @@ class SafetyShield:
     critical_threshold: float = 0.70
     min_visual_quality: float = 0.25
     def decide(self, risk: float, visual_quality: float, tracking_ok: bool = True) -> ShieldDecision:
+        if not all(math.isfinite(v) and 0 <= v <= 1 for v in (risk, visual_quality)):
+            return ShieldDecision(True, ShieldAction.HOVER_OR_HALT, "invalid health input", 0.0)
         if not tracking_ok or visual_quality < self.min_visual_quality: return ShieldDecision(True, ShieldAction.REQUEST_RELOCALIZATION, "tracking failure or severe visual degradation", 0.0)
         if risk >= self.critical_threshold: return ShieldDecision(True, ShieldAction.HOVER_OR_HALT, "critical estimator risk", 0.0)
         if risk >= self.warning_threshold: return ShieldDecision(True, ShieldAction.SLOW_DOWN, "elevated estimator risk", 0.35)
