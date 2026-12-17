@@ -1,0 +1,42 @@
+name: Archived live mission common-window audit
+on:
+  pull_request:
+    paths:
+      - 'scripts/audit_live_mission_common_window.py'
+      - 'tests/test_live_mission_common_window.py'
+      - '.github/workflows/live-mission-common-window-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_live_mission_common_window.py
+      - name: Fetch and verify exact archived development mission
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50006561204" | jq -e '.conclusion == "failure" and .head_sha == "7e974799e9f502643ccebc9f1ac67ba88379e949"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17096008914" | jq -e '.expired == false and .workflow_run.id == 50006561204 and .digest == "sha256:539ddcdbad1463277249b2fedafc09c70ac6b4ef64d954c887c8651a24a1e0b8"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17096008914/zip" > source.zip
+          echo "539ddcdbad1463277249b2fedafc09c70ac6b4ef64d954c887c8651a24a1e0b8  source.zip" | sha256sum -c -
+          unzip -q source.zip -d source
+      - run: python -m scripts.audit_live_mission_common_window --root source/__w/SHIELD-VIO/SHIELD-VIO/results/live-mission --output common_window.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-mission-common-window-audit
+          path: common_window.json
+          if-no-files-found: warn
+          retention-days: 30
