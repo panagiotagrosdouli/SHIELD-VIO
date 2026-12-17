@@ -1,0 +1,39 @@
+name: Archived selective horizon risk diagnostic
+on:
+  pull_request:
+    paths:
+      - 'scripts/audit_selective_horizon_risk.py'
+      - 'scripts/audit_horizon_coherence.py'
+      - 'tests/test_selective_horizon_risk.py'
+      - '.github/workflows/selective-horizon-risk-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_selective_horizon_risk.py tests/test_horizon_coherence.py
+      - name: Fetch registered archived development scores
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17094609840" | jq -e '.expired == false and .workflow_run.id == 50007768873 and .digest == "sha256:f9d59f43a907ef65c09465ff02dfae87ec446a75d8c7bfb1f9e2f100261b858f"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17094609840/zip" > source.zip
+      - run: python -m scripts.audit_selective_horizon_risk --source source.zip --output selective_risk.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selective-horizon-risk-audit
+          path: selective_risk.json
+          if-no-files-found: warn

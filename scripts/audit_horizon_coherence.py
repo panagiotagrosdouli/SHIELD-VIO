@@ -19,8 +19,7 @@ MODELS = ("LOG-PLATT","GBT-PLATT")
 PARENTS = {"V2_01_easy","V2_02_medium"}
 
 
-def audit(path):
-    from sklearn.metrics import average_precision_score
+def load_validation(path):
     if hashlib.sha256(path.read_bytes()).hexdigest()!=SOURCE_SHA:
         raise ValueError("unexpected archived fixed-tree artifact")
     ys, parents = [], []
@@ -52,13 +51,19 @@ def audit(path):
     parents=np.array(parents)
     if not len(y) or np.any(np.diff(y.astype(int),axis=1)<0):
         raise ValueError("non-nested labels on common support")
+    return y, parents, {k:np.concatenate(v) for k,v in predictions.items()}
+
+
+def audit(path):
+    from sklearn.metrics import average_precision_score
+    y, parents, predictions = load_validation(path)
     result={"source_sha256":SOURCE_SHA,"horizons_s":[float(h) for h in HORIZONS],
             "validation_runs":18,"physical_parents":2,"common_rows":len(y),
             "positive_counts":y.sum(axis=0).tolist(),"nested_label_violations":0,
             "confirmatory":False,"training_authorized":False,"test_partition_loaded":False,
             "thresholds_changed":False,"models":{}}
     for k in MODELS:
-        p=np.concatenate(predictions[k])
+        p=predictions[k]
         q=project_horizon_probabilities(p)
         violation=np.any(np.diff(p,axis=1)<-1e-12,axis=1)
         if np.any(np.diff(q,axis=1)<-1e-12) or np.any(np.sum((q-y)**2-(p-y)**2,axis=1)>1e-12):
