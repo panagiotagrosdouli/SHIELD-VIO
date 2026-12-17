@@ -14,11 +14,20 @@ import numpy as np
 from PIL import Image
 
 from scripts.audit_tumvi_room1 import (
-    fetch_archive, select_room1, pinned_openvins_calibration, read_metadata, audit,
+    fetch_archive, select_development_room, pinned_openvins_calibration, read_metadata, audit,
 )
 from scripts.build_euroc_stereo_ros1_bag import sha
 
 SOURCE_SHA = "20354392eab5cc82c9770ed29cf0130c5acce0db54a257571499008fb34c398f"
+SOURCE_HASHES = {"room1": SOURCE_SHA,
+                 "room2": "70343c5bbd9d674d0a2790bf934ee7d9cc08c1dea7cd77747a5557e4c94973f6",
+                 "room3": "66ff297e6600e882277d21e21af5ec9fb33864ec0b759dcc0b629cf551a3c824",
+                 "room4": "2c3633407693988cf24faef5f874cba08bbc3c2d2ec1168c86b6da55ae9f2e68"}
+
+
+def require_source_hash(sequence, observed):
+    if sequence not in SOURCE_HASHES or observed != SOURCE_HASHES[sequence]:
+        raise ValueError("archive SHA differs from reviewed development source")
 
 
 def rows(data):
@@ -125,6 +134,7 @@ def build(archive_path, metadata, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sequence", choices=tuple(SOURCE_HASHES), default="room1")
     parser.add_argument("--inventory", type=Path, required=True)
     parser.add_argument("--calibration-dir", type=Path, required=True)
     parser.add_argument("--bag", type=Path, required=True)
@@ -134,19 +144,18 @@ def main():
     args.bag.parent.mkdir(parents=True, exist_ok=True)
     if args.bag.exists():
         raise FileExistsError(args.bag)
-    row, inv = select_room1(args.inventory)
+    row, inv = select_development_room(args.inventory, args.sequence)
     source = args.bag.parent / row["archive_name"]
     try:
-        hashes = fetch_archive(row, source)
-        if hashes["archive_sha256"] != SOURCE_SHA:
-            raise ValueError("room1 archive SHA differs from reviewed source")
+        hashes = fetch_archive(row, source, sequence=args.sequence)
+        require_source_hash(args.sequence, hashes["archive_sha256"])
         selected = read_metadata(source, external_calibration=True)
         calib, prov = pinned_openvins_calibration(args.calibration_dir)
         if set(selected) & set(calib):
             raise ValueError("unexpected native calibration")
         selected.update(calib)
         metadata = audit(selected)
-        result = {"sequence": "room1", "role": "development_smoke_only",
+        result = {"sequence": args.sequence, "role": "development_smoke_only",
                   "source": hashes, "calibration": prov, "metadata": metadata,
                   "confirmatory": False, "training_authorized": False, "test_partition_loaded": False}
         (args.output / "source_receipt.json").write_text(json.dumps(result, indent=2) + "\n")
