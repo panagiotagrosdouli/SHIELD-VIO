@@ -1,0 +1,41 @@
+name: TUM-VI archived causal covariance warning pilot
+on:
+  pull_request:
+    paths:
+      - 'shield_vio/health/prefix_covariance_alarm.py'
+      - 'scripts/audit_tumvi_covariance_warning.py'
+      - 'tests/test_prefix_covariance_alarm.py'
+      - '.github/workflows/tumvi-covariance-warning.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_prefix_covariance_alarm.py
+      - name: Fetch immutable development artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for pair in '17098102373 nominal' '17101787654 blackout' '17103170267 dim' '17103903068 blur' '17107195452 low' '17106866933 high' '17105261202 visual-report' '17107430482 gyro-report'; do
+            read -r id name <<< "$pair"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$name.zip"
+          done
+      - run: python -m scripts.audit_tumvi_covariance_warning --nominal nominal.zip --blackout blackout.zip --dim dim.zip --blur blur.zip --low low.zip --high high.zip --visual-report visual-report.zip --gyro-report gyro-report.zip --output evaluation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tumvi-covariance-warning
+          path: evaluation/covariance_warning.json
+          if-no-files-found: warn
