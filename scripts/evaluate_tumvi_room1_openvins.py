@@ -94,6 +94,41 @@ def evaluate(t, estimated, reference_t, reference_p):
             "test_partition_loaded": False}
 
 
+def prefix_position_diagnostic(t, estimated, reference_t, reference_p, *, prefix_ns=15_000_000_000):
+    """Fixed-prefix alignment diagnostic; never fit to the scored suffix."""
+    t = np.asarray(t, dtype=np.int64)
+    estimated = np.asarray(estimated, dtype=float)
+    if estimated.shape != (len(t), 3) or not np.isfinite(estimated).all():
+        raise ValueError("invalid estimated positions")
+    if not isinstance(prefix_ns, int) or prefix_ns <= 0 or t[-1]-t[0] <= prefix_ns:
+        raise ValueError("insufficient duration after fixed alignment prefix")
+    target, ids = associate(reference_t, reference_p, t)
+    # An interpolation at the cutoff must not use a reference sample after it.
+    cutoff = int(t[0]) + prefix_ns
+    right = np.searchsorted(reference_t, t, side="left")
+    right = np.minimum(right, len(reference_t)-1)
+    fit = (ids >= 0) & (t <= cutoff) & (np.asarray(reference_t)[right] <= cutoff)
+    for p in (estimated[fit], target[fit]):
+        if len(p) < 3 or np.linalg.matrix_rank(p-p.mean(axis=0)) < 2:
+            raise ValueError("fixed alignment prefix is geometrically degenerate")
+    _, rotation, translation = align_positions_se3(estimated[fit], target[fit])
+    valid = (t > cutoff) & (ids >= 0)
+    if not np.any(valid):
+        raise ValueError("no supported post-prefix positions")
+    errors = np.linalg.norm(estimated[valid] @ rotation.T + translation-target[valid], axis=1)
+    return {"prefix_ns": prefix_ns, "alignment_cutoff_ns": cutoff, "fit_rows": int(fit.sum()),
+            "suffix_state_rows": int((t > cutoff).sum()), "suffix_supported_rows": int(valid.sum()),
+            "suffix_unsupported_rows": int(((t > cutoff) & (ids < 0)).sum()),
+            "suffix_position_rmse_m": float(np.sqrt(np.mean(errors**2))),
+            "suffix_position_median_m": float(np.median(errors)),
+            "suffix_position_max_m": float(np.max(errors)),
+            "suffix_samples_over_1m": int((errors > 1.).sum()),
+            "alignment_rotation": rotation.tolist(), "alignment_translation": translation.tolist(),
+            "alignment": "fixed_15s_prefix_SE3_no_scale" if prefix_ns == 15_000_000_000 else "fixed_prefix_SE3_no_scale",
+            "evaluation_only": True, "failure_labels_generated": False,
+            "note": "Position samples over threshold are not persistent events or composite failure labels."}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--replay", type=Path, required=True)
@@ -121,6 +156,10 @@ def main():
         raise ValueError("unexpected archived state count")
     t = np.asarray([round(s.timestamp_imu_s*1e9) for s in states], dtype=np.int64)
     result = evaluate(t, [s.position for s in states], ref_t, ref_p)
+    try:
+        result["prefix_position_diagnostic"] = prefix_position_diagnostic(t, [s.position for s in states], ref_t, ref_p)
+    except ValueError as exc:
+        result["prefix_position_diagnostic"] = {"status": "not_observable", "reason": str(exc)}
     result.update(sequence="room1", replay_sha256=REPLAY_SHA, reference_sha256=REFERENCE_SHA,
                   reference_rows=len(ref_t), reference_frame="calibrated IMU body position in mocap world",
                   claim_boundary="Retrospective ATE, not causal error or failure labels.")
