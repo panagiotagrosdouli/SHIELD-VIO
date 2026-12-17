@@ -7,3 +7,7 @@ Use the successful archived sensor-only replay (artifact 17098102373), verify ex
 ## Independent replay artifact inspection
 
 Downloaded artifact 17098102373, verified SHA-256 56b8540703649ed73cbf7d0f7efaedca5e79d7dab93e2f811fbbb4b8a9cdd977. All 2,688 estimate/deviation rows finite; maximum quaternion norm deviation 7.25e-7, standard deviations nonnegative. IMU-clock state intervals 0.04864–0.05146 s, median 0.05000 s. Position path length 146.62 m (estimate only). These are output sanity checks, not ground-truth accuracy metrics. No policy/model selection.
+
+## Completed retrospective evaluation and fixed-prefix follow-up
+
+Run 50020196941 succeeded after the digest correction. The actual workflow report (artifact 17099682848, ZIP digest 7d24be3256cf83706f4cd762fd37fd345a17aabbefc03812f1d2b43b680c6b59) reports 2623/2688 associated states, 65 unsupported, ATE RMSE 0.07399558 m, median 0.06962309 m, max 0.14795022 m. Job logs inspected; metrics not independently recomputed. The new optional diagnostic fits only the fixed first 15 s (V3 development alignment duration), excludes interpolation brackets after the fit cutoff and scores only later supported states. Degenerate geometry or unavailable support is reported explicitly, without fallback to global fit. Prefix invariance and gap-aware fit tests included. The diagnostic is position-only; counts above 1 m are not persistent events and cannot be substituted for composite labels. Actual prefix results require a new workflow execution. No held-out access or fitting of predictors.
