@@ -1,0 +1,54 @@
+\documentclass[10pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,booktabs,hyperref}
+\title{SHIELD-VIO: Causal Estimator Introspection and Protective Navigation\\
+\large Research prototype and exploratory evidence}
+\author{Panagiota Grosdouli}
+\date{Working draft --- 17 December 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+Visual--inertial odometry can degrade under sensing and environmental disturbances before downstream autonomy can safely respond. SHIELD-VIO studies a causal, multi-horizon prediction formulation for persistent observable localization failures, with separate probability calibration and supervisory intervention. We describe the research framework and report exploratory development evidence rather than confirmatory results. On a six-sequence OpenVINS development corpus, a reduced logistic predictor underperformed covariance-based ranking at all five registered horizons. A candidate live ROS~2 experiment produced corrected VIO output but failed to complete matched navigation missions. These negative results identify missing diagnostic signals, distribution shift and integration readiness as outstanding barriers. No held-out efficacy, physical safety or estimator superiority is claimed.
+\end{abstract}
+\section{Introduction}
+Trajectory error alone does not establish whether an autonomy system can anticipate unreliable localization. The objective here is to forecast observable failure onsets from available estimator health, then assess whether a protective response improves mission utility. The contribution remains a research hypothesis, not a demonstrated improvement.
+\section{Related work}
+Filtering and optimization-based estimators include MSCKF, VINS-Mono and OpenVINS \cite{mourikis2007msckf,qin2018vinsmono,geneva2020openvins}. Introspective perception and IV-SLAM predict perception errors and model feature reliability \cite{daftry2016introspective,rabiee2021ivslam}. SUPER directly addresses runtime VIO risk through sensitivity and conditioning \cite{gaus2025super}; spectral monitoring assesses recent estimated velocity \cite{lanegger2026spectral}. These works preclude a claim of being the first VIO risk monitor. A failure-centric stress benchmark also examines sensor and calibration disturbances \cite{zhu2026failurebenchmark}. The intended distinction is the joint future-event, calibrated, sequence-disjoint and downstream policy evaluation; this has yet to be demonstrated.
+\section{Problem formulation}
+Let $\mathcal{H}_t$ denote only health measurements available by time $t$ and $T_f$ the onset of a persistent observable failure. The target is
+\[
+r_\tau(t)=\Pr(T_f\in(t,t+\tau]\mid\mathcal{H}_t),
+\quad \tau\in\{0.5,1,2,3,5\}\ \mathrm{s}.
+\]
+Ground truth is used only for offline labels and evaluation. Incompletely observable intervals are censored. Candidate health features include covariance, visual tracking, inertial diagnostics and innovations, with explicit provenance and missingness. A separate calibration partition is used for probability mapping \cite{guo2017calibration}; conformal guarantees require their assumptions \cite{angelopoulos2023conformal}.
+\section{Experimental protocol}
+EuRoC and TUM-VI \cite{burri2016euroc,schubert2018tumvi} are the registered public benchmarks. Complete sequence--estimator--condition--seed runs are experimental units, with dependence within physical source sequences. Training, calibration, validation and test partitions are separate. Operating thresholds are selected on validation at no more than 0.2 false alerts per non-warning minute. The frozen protocol requires at least 20 independent test sequence--degradation units, both datasets and paired grouped inference. Protocol reconciliation (V2/V3 labels and event scoring) remains outstanding.
+\section{Exploratory results}
+The 54-run development corpus contains six physical sequences, not 54 independent trajectories. Table~\ref{tab:pilot} reports archived exploratory validation scores from run 48947189148. All five horizons favor covariance over the reduced logistic model. These scores are not held-out or confirmatory.
+\begin{table}[h]
+\centering
+\caption{Exploratory average precision, 12 December 2026.}
+\label{tab:pilot}
+\begin{tabular}{rrr}
+\toprule
+Horizon (s)&Covariance&Reduced logistic\\
+\midrule
+0.5&0.22857&0.07938\\
+1&0.24430&0.10311\\
+2&0.23332&0.15246\\
+3&0.19253&0.15701\\
+5&0.16897&0.10618\\
+\bottomrule
+\end{tabular}
+\end{table}
+At two seconds, the calibration-prevalence reference Brier score was 0.0276077; reduced logistic raw/Platt scores were 0.6122235/0.0965313. Calibration improved that model relative to itself, but not relative to the reference. Only two validation physical sequences were available; visual and NIS signals were unavailable in this pilot. Event scoring subsequently required protocol reconciliation.
+\section{Navigation integration}
+Candidate run 49819070285 accepted corrected OpenVINS odometry in all four arms, but three did not start a mission. The fault baseline completed one of eight goals with 5.528 m initial-aligned odometry RMSE and 16 distinct global constraints in its database. No matched safety--utility comparison is defined. Commanded motion under error is a proxy, not a collision measure. These are engineering diagnostics, not calibrated predictor efficacy.
+\section{Limitations and remaining work}
+Internal ESKF accuracy remains unresolved; TUM-VI metadata inventory does not establish archive verification or replay. The development dataset is small and correlated; condition confounding and missing signals restrict inference. Held-out H1--H5 tests, prior-art reproduction, ablation studies, shifted calibration, physical robot evaluation and paired closed-loop protection remain incomplete. No formal safety claim is made.
+\section{Conclusion}
+SHIELD-VIO provides an executable research direction and exploratory evidence that stronger baselines, broader causal telemetry and robust navigation integration are necessary. Final conclusions must follow the registered independent evaluation, including negative findings.
+\paragraph{Evidence and reproducibility.} \url{https://github.com/panagiotagrosdouli/SHIELD-VIO}. See the repository's experimental design, exploratory pilot report, and research update dated 2026-12-17. This draft uses recorded exploratory figures, not automatically regenerated confirmatory tables.
+\bibliographystyle{plain}
+\bibliography{references}
+\end{document}

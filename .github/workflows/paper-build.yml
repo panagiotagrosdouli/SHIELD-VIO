@@ -1,0 +1,39 @@
+name: Build exploratory manuscript
+on:
+  pull_request:
+    paths:
+      - 'paper/**'
+      - '.github/workflows/paper-build.yml'
+  push:
+    paths:
+      - 'paper/**'
+      - '.github/workflows/paper-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  manuscript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install TeX toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends latexmk texlive-latex-extra
+      - name: Compile draft
+        working-directory: paper
+        run: |
+          latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex
+          test -s main.pdf
+          if grep -E 'Citation .* undefined|Reference .* undefined|There were undefined references' main.log; then
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shield-vio-exploratory-manuscript
+          path: paper/main.pdf
+          if-no-files-found: error
+          retention-days: 30
