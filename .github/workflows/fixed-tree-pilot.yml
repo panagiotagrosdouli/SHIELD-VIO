@@ -1,0 +1,44 @@
+name: Fixed exploratory gradient boosting pilot
+on:
+  pull_request:
+    paths:
+      - 'scripts/run_fixed_tree_pilot.py'
+      - 'tests/test_fixed_tree_pilot.py'
+      - '.github/workflows/fixed-tree-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]' scikit-learn==1.6.1
+      - run: pytest -q tests/test_fixed_tree_pilot.py
+      - name: Fetch and hash immutable development corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16605026556" | jq -e '.expired == false and .workflow_run.id == 48946489128 and .digest == "sha256:5d169dc6ac9567c4ff9e9e86b32c74471bc95174c6714248d3b0f815e1d3224d"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16605026556/zip" > corpus.zip
+          echo "5d169dc6ac9567c4ff9e9e86b32c74471bc95174c6714248d3b0f815e1d3224d  corpus.zip" | sha256sum -c -
+          unzip -q corpus.zip -d corpus
+      - run: python -m scripts.run_fixed_tree_pilot --root corpus/canonical --receipt corpus/corpus_receipt.json --output fixed-tree-pilot
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fixed-tree-pilot
+          path: fixed-tree-pilot/
+          if-no-files-found: warn
+          retention-days: 30
