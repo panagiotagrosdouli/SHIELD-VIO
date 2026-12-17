@@ -7,6 +7,8 @@ on:
       - 'shield_vio/ros2/mission_*'
       - 'shield_vio/ros2/live_openvins*'
       - 'scripts/patch_openvins_jazzy.py'
+      - 'tests/test_openvins_jazzy_patch.py'
+      - 'tests/test_live_openvins_adapter.py'
       - 'scripts/evaluate_live_mission.py'
       - 'scripts/configure_live_openvins.py'
       - 'scripts/mission_fault_evidence.py'
@@ -69,7 +71,7 @@ jobs:
           ros2 pkg executables ov_msckf | grep run_subscribe_msckf
       - name: Regression tests and shell syntax
         run: |
-          /usr/bin/python3 -m pytest -q tests/test_mission_policy.py tests/test_live_mission_evaluation.py tests/test_gazebo_slam_bridge.py tests/test_ros2_slam_evidence.py tests/test_mission_fault_evidence.py tests/test_rtabmap_db_audit.py tests/test_live_openvins_adapter.py
+          /usr/bin/python3 -m pytest -q tests/test_mission_policy.py tests/test_live_mission_evaluation.py tests/test_gazebo_slam_bridge.py tests/test_ros2_slam_evidence.py tests/test_mission_fault_evidence.py tests/test_rtabmap_db_audit.py tests/test_live_openvins_adapter.py tests/test_openvins_jazzy_patch.py tests/test_mission_preflight.py tests/test_mission_lifecycle_start.py
           bash -n scripts/run_live_vio_mission.sh
       - name: Four isolated matched mission arms
         run: |

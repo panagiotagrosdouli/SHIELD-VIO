@@ -106,6 +106,7 @@ def main():
         try:
             origin = buffer.lookup_transform("map", "base_link", Time()).transform
             last_readiness["tf"] = True
+            last_readiness.pop("tf_error", None)
         except TransformException as exc:
             last_readiness["tf_error"] = str(exc)
         return bool(map_ready and active_fresh and last_readiness["action_server"]
@@ -203,7 +204,7 @@ def main():
         print(json.dumps(result,indent=2),flush=True)
         node.destroy_node()
         rclpy.try_shutdown()
-    if not result["mission_started"] or "error" in result or (args.smoke and not result["mission_complete"]):
+    if not result["mission_started"] or "error" in result or (not args.interactive and not result["mission_complete"]):
         raise SystemExit(1)
 
 
