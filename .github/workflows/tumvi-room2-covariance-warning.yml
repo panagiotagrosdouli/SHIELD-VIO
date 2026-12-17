@@ -1,0 +1,39 @@
+name: TUM-VI room2 frozen covariance warning transfer
+on:
+  pull_request:
+    paths:
+      - 'scripts/audit_tumvi_room2_covariance_warning.py'
+      - '.github/workflows/tumvi-room2-covariance-warning.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_prefix_covariance_alarm.py tests/test_tumvi_gyro_pose_criteria.py
+      - name: Fetch immutable room2 development evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for pair in '17101235152 nominal' '17107879525 low' '17108525611 high' '17112665642 pose-report'; do
+            read -r id name <<< "$pair"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$name.zip"
+          done
+      - run: python -m scripts.audit_tumvi_room2_covariance_warning --nominal nominal.zip --low low.zip --high high.zip --pose-report pose-report.zip --output evaluation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tumvi-room2-covariance-warning
+          path: evaluation/room2_covariance_warning.json
+          if-no-files-found: warn
