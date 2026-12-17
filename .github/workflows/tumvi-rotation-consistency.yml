@@ -1,0 +1,59 @@
+name: TUM-VI independent camera gyro rotation consistency
+on:
+  pull_request:
+    paths:
+      - 'shield_vio/health/rotation_consistency.py'
+      - 'scripts/audit_tumvi_rotation_consistency.py'
+      - 'tests/test_rotation_consistency.py'
+      - '.github/workflows/tumvi-rotation-consistency.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        sequence: [room1, room2]
+    env:
+      SEQUENCE: ${{ matrix.sequence }}
+      OPENVINS_REVISION: 69488123ed9362dd44b6f28e7f4680abbff1442b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev,dataset]'
+      - run: pytest -q tests/test_rotation_consistency.py tests/test_stereo_pnp.py tests/test_tumvi_gyro_fault.py
+      - name: Acquire verified inventory and calibration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16606045626/zip" > inventory.zip
+          echo "9898251a2424ad3cb94369b20bab17a8224d507863dd6c6bc99f5f903ae0b1d2  inventory.zip" | sha256sum -c -
+          mkdir calibration
+          base=https://raw.githubusercontent.com/rpng/open_vins/$OPENVINS_REVISION/config/tum_vi
+          for name in kalibr_imucam_chain.yaml kalibr_imu_chain.yaml; do
+            curl --fail --proto '=https' --max-time 60 "$base/$name" -o "calibration/$name"
+          done
+      - run: python -m scripts.build_tumvi_room1_ros1 --sequence "$SEQUENCE" --inventory inventory.zip --calibration-dir calibration --bag data/nominal.bag --output receipts
+      - name: Reproduce both fixed gyro stresses
+        run: |
+          python -m scripts.perturb_tumvi_gyro_bag --input data/nominal.bag --receipt receipts/bag_receipt.json --output data/low.bag --condition gyro_step_low --report receipts/gyro_step_low.json
+          python -m scripts.perturb_tumvi_gyro_bag --input data/nominal.bag --receipt receipts/bag_receipt.json --output data/high.bag --condition gyro_step_high --report receipts/gyro_step_high.json
+      - run: python -m scripts.audit_tumvi_rotation_consistency --nominal data/nominal.bag --low data/low.bag --high data/high.bag --receipts receipts --calibration calibration --output evaluation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tumvi-rotation-consistency-${{ matrix.sequence }}
+          path: |
+            receipts/
+            evaluation/
+          if-no-files-found: warn
