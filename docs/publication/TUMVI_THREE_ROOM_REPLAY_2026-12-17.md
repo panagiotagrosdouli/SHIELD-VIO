@@ -1,0 +1,7 @@
+# Expanded TUM-VI OpenVINS replay
+
+The room1 replay [50014757068](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/50014757068) succeeded with 2688 valid exported state rows, camera input 2821 pairs, state span 134.354125568 s. Artifact 17098102373, GitHub digest 56b8540703649ed73cbf7d0f7efaedca5e79d7dab93e2f811fbbb4b8a9cdd977. No accuracy or failure-prediction claim: this is a clean sensor-only execution.
+
+The room2–4 metadata matrix 50014064261 verified published MD5 and recorded distinct SHA-256 values for all three archives. Pin those observed source hashes before replay; use unchanged room1 high-byte image mapping, pinned OpenVINS revision/configuration, exact stereo pairing and no ground truth in bag. A separate bounded matrix runs room2, room3 and room4 with two parallel jobs. Each records state/uncertainty export, source hashes and reference timestamp support; no fitted models, no accuracy claim. Room5 and room6 remain unopened. These four physical recordings are development-only, not independent test data. Room2–4 replay results still require actual successful execution. No new confirmatory protocol.
+
+The gap-aware room1 metadata audit 50016822440 passed: 2756 point-supported camera timestamps; horizon support counts 2589/2467/2265/2065/1665 for 0.5/1/2/3/5 seconds respectively. The 25 ms reference gap limit is an exploratory setting, necessary but not sufficient for error labels. No pose validity or frame alignment claim.

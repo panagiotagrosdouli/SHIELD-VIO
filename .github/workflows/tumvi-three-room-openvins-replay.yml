@@ -1,0 +1,155 @@
+name: TUM-VI three-room OpenVINS development replay
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/tumvi-three-room-openvins-replay.yml'
+      - 'scripts/build_tumvi_room1_ros1.py'
+      - 'tests/test_tumvi_replay_source_identity.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        sequence: [room2, room3, room4]
+    env:
+      SEQUENCE: ${{ matrix.sequence }}
+      OPENVINS_REVISION: 69488123ed9362dd44b6f28e7f4680abbff1442b
+      OPENVINS_IMAGE: osrf/ros:noetic-desktop-full
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev,dataset]'
+      - run: pytest -q tests/test_build_tumvi_room1_ros1.py tests/test_tumvi_replay_source_identity.py
+      - name: Acquire pinned inventory and reference calibration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16606045626/zip" > inventory.zip
+          echo "9898251a2424ad3cb94369b20bab17a8224d507863dd6c6bc99f5f903ae0b1d2  inventory.zip" | sha256sum -c -
+          mkdir -p calibration
+          base=https://raw.githubusercontent.com/rpng/open_vins/$OPENVINS_REVISION/config/tum_vi
+          for name in kalibr_imucam_chain.yaml kalibr_imu_chain.yaml; do
+            curl --fail --proto '=https' --max-time 60 "$base/$name" -o "calibration/$name"
+          done
+      - name: Build sensor-only replay bag from verified development room
+        run: python -m scripts.build_tumvi_room1_ros1 --sequence "$SEQUENCE" --inventory inventory.zip --calibration-dir calibration --bag data/tumvi.bag --output results/tumvi
+      - name: Restore pinned OpenVINS catkin workspace
+        uses: actions/cache@v4
+        with:
+          path: .cache/openvins_noetic_ws
+          key: openvins-noetic-69488123ed9362dd44b6f28e7f4680abbff1442b-v1
+
+      - name: Build pinned OpenVINS serial estimator
+        run: |
+          set -euo pipefail
+          docker pull "$OPENVINS_IMAGE"
+          # Persist the installed ROS dependencies in the image used at runtime.
+          # The catkin workspace itself remains on the mounted host volume.
+          container=shield-vio-openvins-build
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          docker run --name "$container" \
+            -e OPENVINS_REVISION="$OPENVINS_REVISION" \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            "$OPENVINS_IMAGE" \
+            bash -lc '
+              set -euo pipefail
+              source /opt/ros/noetic/setup.bash
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends git python3-rosdep
+              ws=/workspace/.cache/openvins_noetic_ws
+              mkdir -p "$ws/src"
+              if [[ ! -d "$ws/src/open_vins/.git" ]]; then
+                rm -rf "$ws/src/open_vins"
+                git clone https://github.com/rpng/open_vins.git "$ws/src/open_vins"
+              fi
+              # The cached checkout is mounted from the host and may have a
+              # different owner than container root; trust this exact repo path.
+              git config --global --add safe.directory "$ws/src/open_vins"
+              git -C "$ws/src/open_vins" fetch origin "$OPENVINS_REVISION" --depth 1
+              # A restored build cache may already contain the headless patch.
+              # Reset tracked files in this disposable dependency checkout only.
+              git -C "$ws/src/open_vins" checkout --detach --force "$OPENVINS_REVISION"
+              test "$(git -C "$ws/src/open_vins" rev-parse HEAD)" = "$OPENVINS_REVISION"
+              git -C "$ws/src/open_vins" diff --quiet HEAD --
+              git -C "$ws/src/open_vins" apply --check /workspace/patches/openvins/headless-disable-image-transport.patch
+              git -C "$ws/src/open_vins" apply /workspace/patches/openvins/headless-disable-image-transport.patch
+              git -C "$ws/src/open_vins" diff --check
+              rosdep update
+              rosdep install \
+                --from-paths "$ws/src" \
+                --ignore-src \
+                --rosdistro noetic \
+                -r -y
+              cd "$ws"
+              catkin_make -DCMAKE_BUILD_TYPE=Release -j2
+            '
+          docker commit "$container" shield-vio-openvins:runtime >/dev/null
+          docker rm "$container" >/dev/null
+          trap - EXIT
+
+      - name: Replay pinned OpenVINS TUM-VI configuration
+        run: |
+          set -euo pipefail
+          mkdir -p results/tumvi/raw
+          docker run --rm --entrypoint /bin/bash -v "$PWD:/workspace" -w /workspace shield-vio-openvins:runtime -c '
+            set -eo pipefail
+            export ROS_MASTER_URI=http://localhost:11311
+            source /opt/ros/noetic/setup.bash
+            source /workspace/.cache/openvins_noetic_ws/devel/setup.bash
+            roscore >/tmp/roscore.log 2>&1 &
+            for _ in $(seq 1 30); do
+              if rosparam list >/dev/null 2>&1; then break; fi
+              sleep 1
+            done
+            rosparam list >/dev/null
+            cfg=/workspace/.cache/openvins_noetic_ws/src/open_vins/config/tum_vi/estimator_config.yaml
+            out=/workspace/results/tumvi/raw
+            rosrun ov_msckf ros1_serial_msckf "$cfg" __name:=ros1_serial_msckf \
+              _path_bag:=/workspace/data/tumvi.bag _bag_start:=0.0 _bag_durr:=-1.0 \
+              _use_stereo:=true _max_cameras:=2 _save_total_state:=true \
+              _filepath_est:="$out/state_estimate.txt" _filepath_std:="$out/state_deviation.txt" _verbosity:=INFO
+            test -s "$out/state_estimate.txt"
+            test -s "$out/state_deviation.txt"
+          ' > results/tumvi/replay.log 2>&1
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from shield_vio.experiments.openvins_adapter import _parse_states
+          p = Path("results/tumvi")
+          states = _parse_states(p/"raw/state_estimate.txt", p/"raw/state_deviation.txt")
+          if len(states) < 2:
+              raise ValueError("insufficient estimator state exports")
+          receipt = json.loads((p/"bag_receipt.json").read_text())
+          if receipt["sequence"] != os.environ["SEQUENCE"]:
+              raise ValueError("unexpected sequence receipt")
+          report = {"sequence": receipt["sequence"], "state_rows": len(states),
+                    "first_state_ns": states[0].timestamp_camera_ns,
+                    "last_state_ns": states[-1].timestamp_camera_ns,
+                    "camera_pairs": receipt["camera_pairs"],
+                    "confirmatory": False, "training_authorized": False,
+                    "accuracy_evaluated": False, "test_partition_loaded": False}
+          (p/"replay_receipt.json").write_text(json.dumps(report, indent=2)+"\n")
+          print(json.dumps(report, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tumvi-openvins-replay-${{ matrix.sequence }}
+          path: results/tumvi/
+          if-no-files-found: warn
+          retention-days: 30
