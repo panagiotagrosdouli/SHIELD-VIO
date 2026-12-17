@@ -1,4 +1,4 @@
-name: TUM-VI room1 gyro pose criterion audit
+name: TUM-VI two-room gyro pose criterion audit
 on:
   pull_request:
     paths:
@@ -12,6 +12,20 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sequence: room1
+            nominal: 17098102373
+            low: 17107195452
+            high: 17106866933
+          - sequence: room2
+            nominal: 17101235152
+            low: 17107879525
+            high: 17108525611
+    env:
+      SEQUENCE: ${{ matrix.sequence }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -27,14 +41,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17098102373/zip" > nominal.zip
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17107195452/zip" > low.zip
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17106866933/zip" > high.zip
-          curl --fail --proto '=https' --max-time 120 'https://raw.githubusercontent.com/rpng/open_vins/69488123ed9362dd44b6f28e7f4680abbff1442b/ov_data/tum_vi/dataset-room1_512_16.csv' -o reference.csv
-      - run: python -m scripts.audit_tumvi_gyro_pose_criteria --nominal nominal.zip --low low.zip --high high.zip --reference reference.csv --output evaluation
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ matrix.nominal }}/zip" > nominal.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ matrix.low }}/zip" > low.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ matrix.high }}/zip" > high.zip
+          curl --fail --proto '=https' --max-time 120 "https://raw.githubusercontent.com/rpng/open_vins/69488123ed9362dd44b6f28e7f4680abbff1442b/ov_data/tum_vi/dataset-${SEQUENCE}_512_16.csv" -o reference.csv
+      - run: python -m scripts.audit_tumvi_gyro_pose_criteria --sequence "$SEQUENCE" --nominal nominal.zip --low low.zip --high high.zip --reference reference.csv --output evaluation
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tumvi-gyro-pose-criteria
+          name: tumvi-gyro-pose-criteria-${{ matrix.sequence }}
           path: evaluation/gyro_pose_criteria.json
           if-no-files-found: warn

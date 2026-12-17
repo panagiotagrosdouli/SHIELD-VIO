@@ -27,3 +27,12 @@ def test_missing_pair_rejected():
     a=[state(START-50_000_000,0.),state(START+50_000_000,0.)]
     with pytest.raises(ValueError,match="incomplete"):
         paired_raw(a,a[:1])
+
+
+def test_registered_room_provenance():
+    from scripts.audit_tumvi_gyro_pose_criteria import room_spec
+    assert room_spec("room1")["changed"]==1594
+    assert room_spec("room2")["changed"]==1595
+    assert room_spec("room2")["states"]==2777
+    with pytest.raises(ValueError):
+        room_spec("room5")
