@@ -1,0 +1,45 @@
+name: Fresh EuRoC telemetry dual-gate archived verification
+on:
+  pull_request:
+    paths:
+      - 'scripts/audit_openvins_dual_gate.py'
+      - 'tests/test_openvins_dual_gate.py'
+      - '.github/workflows/openvins-fresh-telemetry-reaudit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_openvins_dual_gate.py tests/test_audit_openvins_telemetry.py tests/test_openvins_telemetry_features.py
+      - name: Fetch exact failed strict run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50029899215" | jq -e '.conclusion == "failure" and .head_sha == "923c1c7b6ca58d85a362e01d208df6b1e1b764ed"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17105202468/zip" > source.zip
+          echo "dbc72502f7b03c54f3d195d99cfa9dccf241a8938566e6980219cdeea6f72e1e  source.zip" | sha256sum -c -
+          unzip -q source.zip -d source
+      - run: |
+          python -m scripts.audit_openvins_dual_gate --root source --output source/audit
+          jq -e '.strict_stereo_completeness_passed == false and .exact_noninterference_passed == true and .camera_missing_counts["0"] == 355 and .camera_missing_counts["1"] == 0' source/audit/dual_gate.json
+          python -m scripts.build_openvins_telemetry_sidecar --root source --output sidecar
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fresh-euroc-dual-gate
+          path: |
+            source/audit/
+            sidecar/
+          if-no-files-found: warn
