@@ -5,7 +5,8 @@ from scripts.evaluate_tumvi_development_poses import registered_room, check_agre
 def test_only_archived_development_rooms_accepted():
     assert registered_room("room2")["states"] == 2777
     assert registered_room("room3")["states"] == 2738
-    for name in ("room1","room4","room5","room6","unknown"):
+    assert registered_room("room4")["states"] == 2137
+    for name in ("room1","room5","room6","unknown"):
         with pytest.raises(ValueError):
             registered_room(name)
 

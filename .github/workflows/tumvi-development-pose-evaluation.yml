@@ -1,4 +1,4 @@
-name: TUM-VI archived room2 and room3 pose evaluation
+name: TUM-VI archived room2 through room4 pose evaluation
 on:
   pull_request:
     paths:
@@ -21,6 +21,8 @@ jobs:
             artifact: 17101235152
           - sequence: room3
             artifact: 17101026712
+          - sequence: room4
+            artifact: 17102315847
     env:
       SEQUENCE: ${{ matrix.sequence }}
       ARTIFACT: ${{ matrix.artifact }}
