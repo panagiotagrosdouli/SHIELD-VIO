@@ -18,6 +18,7 @@ import yaml
 
 from scripts.inventory_tumvi_sources import permitted
 from scripts.verify_tumvi_inventory import verify
+from shield_vio.evaluation.reference_support import coverage_receipt
 
 SEQUENCE = "room1"
 DEVELOPMENT_ROOMS = ("room1", "room2", "room3", "room4")
@@ -188,7 +189,11 @@ def audit(metadata):
     end = min(int(times[s][-1]) for s in STREAMS)
     if begin >= end:
         raise ValueError("no common sensor/GT timestamp span")
+    # Exploratory fixed 25 ms mocap gap limit, approximately three nominal 120 Hz intervals.
+    coverage = coverage_receipt(gt, times["cam0"], max_gap_ns=25_000_000,
+        horizons_ns=(500_000_000, 1_000_000_000, 2_000_000_000, 3_000_000_000, 5_000_000_000))
     return {"streams": streams, "calibration": calibration,
+            "reference_timestamp_support": coverage,
             "exact_stereo_timestamp_matches": stereo_matches,
             "common_timestamp_span_ns": [begin, end],
             "gt_median_gap_ns": float(np.median(np.diff(gt))),
