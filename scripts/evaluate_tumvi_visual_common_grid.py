@@ -14,6 +14,7 @@ from scripts.crosscheck_tumvi_room1_pose import checked, stats
 # Bound two rounded times plus two rounded offsets and float epoch conversion.
 TOLERANCE_NS = 12_000
 DIM_SHA = "349b585adda48086339d031f6a51f4940ae111ed29fbada80510d13923c8e0a9"
+BLUR_SHA = "7fa57e223a3cc4a73f81a44b6de497d18d23e854256552f00e6c9bbcd8f61087"
 
 
 def common_grid(arms, tolerance_ns):
@@ -58,9 +59,49 @@ def common_grid(arms, tolerance_ns):
         "phases":out}
 
 
+def raw_comparison(states):
+    """Compare raw positions in identical pre-fault estimator coordinate frame.
+
+    Unlike reference error, this measures deviation from nominal estimator output.
+    No ground-truth alignment or missing-reference exclusion is needed here.
+    """
+    t={k:np.array([s.timestamp_camera_ns for s in v],dtype=np.int64) for k,v in states.items()}
+    pos={k:np.array([s.position for s in v]) for k,v in states.items()}
+    cov={k:np.array([s.variances.sum() for s in v]) for k,v in states.items()}
+    nominal=t["nominal"]
+    pre=nominal<START
+    if not pre.any():
+        raise ValueError("no pre-fault nominal state support")
+    out={}
+    for name in states:
+        i,j=pairs(nominal,t[name],tolerance_ns=TOLERANCE_NS)
+        # This specific archived pilot has complete one-to-one pairing.
+        if len(i)!=len(nominal) or len(j)!=len(t[name]):
+            raise ValueError("raw comparison requires complete paired export")
+        if not np.array_equal(nominal[i]<START,t[name][j]<START):
+            raise ValueError("pre-fault phase mismatch")
+        if not np.array_equal(pos["nominal"][i[pre[i]]],pos[name][j[pre[i]]]):
+            raise ValueError("raw world frame not verified by pre-fault position equality")
+        for a,b in zip(i[pre[i]],j[pre[i]],strict=True):
+            x,y=states["nominal"][a],states[name][b]
+            for key in ("orientation_wxyz","velocity","gyro_bias","accel_bias","variances"):
+                if not np.array_equal(getattr(x,key),getattr(y,key)):
+                    raise ValueError("pre-fault state differs")
+        phases={"pre_fault":nominal<START,"during_fault":(nominal>=START)&(nominal<STOP),
+                "post_fault_0_5s":(nominal>=STOP)&(nominal<STOP+5_000_000_000),
+                "post_fault_later":nominal>=STOP+5_000_000_000}
+        out[name]={}
+        for phase,m in phases.items():
+            mask=m[i]
+            out[name][phase]={"difference_from_nominal_m":stats(np.linalg.norm(pos[name][j[mask]]-pos["nominal"][i[mask]],axis=1)),
+                             "covariance_trace_median":float(np.median(cov[name][j[mask]])) if mask.any() else None}
+    return {"pre_fault_state_count":int(pre.sum()),"pre_fault_state_components_equal":True,
+            "not_ground_truth_error":True,"arms":out}
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    for n in ("nominal","blackout","dim","reference","output"):
+    for n in ("nominal","blackout","dim","blur","reference","output"):
         p.add_argument("--"+n,type=Path,required=True)
     a=p.parse_args()
     raw=checked(a.reference,REFERENCE_SHA)
@@ -68,13 +109,16 @@ def main():
     rq=np.loadtxt(io.BytesIO(raw),delimiter=",",comments="#",usecols=(5,6,7,4))
     a.output.mkdir(parents=True,exist_ok=False)
     arms={}
-    for name,digest in (("nominal",REPLAY_SHA),("blackout",FAULT_SHA),("dim",DIM_SHA)):
+    raw_states={}
+    for name,digest in (("nominal",REPLAY_SHA),("blackout",FAULT_SHA),("dim",DIM_SHA),("blur",BLUR_SHA)):
         states=load(getattr(a,name),digest,a.output/name,name)
         if len(states)!=2688:
             raise ValueError("unexpected archived state count")
         arms[name]=series(states,rt,rp,rq)
+        raw_states[name]=states
     result={"sequence":"room1","physical_parents":1,
             "state_counts":{k:len(v[0]) for k,v in arms.items()},
+            "raw_estimate_comparison":raw_comparison(raw_states),
             "strict_5us_sensitivity":common_grid(arms,5_000),
             "export_precision_12us":common_grid(arms,TOLERANCE_NS),
             "confirmatory":False,"test_partition_loaded":False,"failure_labels_generated":False,

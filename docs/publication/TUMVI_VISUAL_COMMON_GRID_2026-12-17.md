@@ -1,2 +1,13 @@
 # Export-precision audit and matched visual degradation
 Independent download and SHA-256 verification of nominal, blackout and dim ZIPs (17098102373, 17101787654, 17103170267). All have 2688 states. OpenVINS state timestamps are printed to 5 decimal places (10 microseconds) and the camera-IMU offset to 7 decimal places (0.1 microseconds). Reconstructed camera timestamps from different runs can therefore disagree by approximately 10 microseconds plus offset and binary conversion rounding. Observed maximum rowwise discrepancies 10240 ns (blackout), 9728 ns (dim); minimum adjacent state gap >48 ms. Original 5 us rule matched 2202 and 2064 respectively; 12 us matches all 2688 for both. The new tolerance is based on export precision, not chosen to improve metrics. Retain the 5 us sensitivity and existing archived report. Enforce unique nearest pairing, minimum sample separation, identical phase membership, joint reference support and fixed pre-fault alignment. Compare blackout and dim on exactly the same rows; no missing values as negatives, no claim of recovery. Source native reference not locally accessible due to DNS; actual workflow repeats hash and full evaluation. Blur replay pending at this revision. One physical development parent. No held-out access or predictor fitting.
+## Four-arm source and raw-export audit
+
+The blur replay completed in run 50023297610 (artifact 17103903068, SHA-256 7fa57e223a3cc4a73f81a44b6de497d18d23e854256552f00e6c9bbcd8f61087). Independently downloaded and hashed all four ZIPs. All have 2688 state rows, identical nominal camera pixel digests, and the three fault receipts have identical preserved IMU payload digest. Blur matches 2251 rows at 5us, all 2688 at 12us; maximum reconstructed camera-time difference 9728ns, minimum state interval 48.639ms. All 668 pre-fault raw numeric estimate/deviation rows exactly identical across four arms. The following independent local raw export comparison measures estimator-to-estimator displacement, NOT ground-truth error. It uses complete paired export rows and no per-arm alignment.
+
+| Condition | During episode RMS difference (m) | First 5s after (m) | Later (m) |
+|---|---:|---:|---:|
+| Blackout | .052283 | .087312 | .091822 |
+| Dim | .014778 | .017394 | .041928 |
+| Gaussian blur | .052835 | .073625 | .082341 |
+
+Raw differences persist after restoration; this does not prove a failure or its cause, nor validate recovery. The updated workflow uses common reference support across all four arms, reports original 5us sensitivity, and verifies matched pre-fault state components before computing raw differences. Actual ground-truth report pending. No new held-out access or fitting.

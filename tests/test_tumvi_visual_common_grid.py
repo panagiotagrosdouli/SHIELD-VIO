@@ -20,3 +20,11 @@ def test_phase_crossing_not_counted():
     b=(t+2000,np.ones(2),np.ones(2),np.ones(2,bool),3)
     r=common_grid({"nominal":a,"dim":b},TOLERANCE_NS)
     assert r["phase_boundary_excluded"]==1 and r["joint_supported_suffix"]==1
+
+
+def test_four_arm_intersection_excludes_one_missing_arm():
+    t=START+np.arange(4,dtype=np.int64)*50_000_000+20_000
+    def arm(mask):
+        return t,np.ones(4),np.ones(4),np.array(mask,dtype=bool),3
+    r=common_grid({"nominal":arm([1,1,1,1]),"blackout":arm([1,0,1,1]),"dim":arm([1,1,0,1]),"blur":arm([1,1,1,0])},TOLERANCE_NS)
+    assert r["joint_matched_rows"]==4 and r["joint_supported_suffix"]==1
