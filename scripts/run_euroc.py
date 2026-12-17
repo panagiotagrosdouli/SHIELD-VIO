@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from shield_vio.backends.eskf import ESKFBackend
+from shield_vio.backends.discrete_jacobian_eskf import DiscreteJacobianESKFBackend
 from shield_vio.backends.correlation_aware_eskf import CorrelationAwareESKFBackend
 from shield_vio.datasets.calibration import CameraCalibration, load_camera_calibration
 from shield_vio.experiments.euroc_runner import run_euroc_sequence
@@ -92,7 +93,10 @@ def main() -> None:
     parser.add_argument("--stereo-position-std-m", type=float, default=0.08, help="Stereo pose position residual standard deviation in meters")
     parser.add_argument("--stereo-rotation-std-rad", type=float, default=0.04, help="Stereo pose rotation residual standard deviation in radians")
     parser.add_argument('--correlation-aware', action='store_true', help='Experimental relative-pose stereo ESKF')
+    parser.add_argument("--discrete-jacobian", action="store_true", help="Experimental exact discrete nominal-map covariance transition; legacy process noise")
     args = parser.parse_args()
+    if args.discrete_jacobian and args.correlation_aware:
+        parser.error("--discrete-jacobian and --correlation-aware are separate experimental backends")
     if args.correlation_aware and not args.stereo_pnp:
         parser.error('--correlation-aware requires --stereo-pnp')
 
@@ -128,6 +132,8 @@ def main() -> None:
     )
     if args.correlation_aware:
         backend = CorrelationAwareESKFBackend(initial_gyro_bias_std_rps=args.initial_gyro_bias_std_rps)
+    if args.discrete_jacobian:
+        backend = DiscreteJacobianESKFBackend(initial_gyro_bias_std_rps=args.initial_gyro_bias_std_rps)
     summary = run_euroc_sequence(
         args.sequence_root,
         args.output,
