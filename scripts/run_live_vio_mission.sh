@@ -115,8 +115,9 @@ fi
 gazebo=${pids[-1]}
 /usr/bin/python3 -m shield_vio.ros2.mission_preflight --output "$out/preflight.json" 2>&1 | tee "$out/preflight.log"
 start nav2 ros2 launch nav2_bringup navigation_launch.py use_sim_time:=true \
-  params_file:="$out/nav2.yaml" autostart:=true use_composition:=False
+  params_file:="$out/nav2.yaml" autostart:=false use_composition:=False
 nav2=${pids[-1]}
+/usr/bin/python3 -m shield_vio.ros2.mission_lifecycle_start --output "$out/lifecycle_start.json" 2>&1 | tee "$out/lifecycle_start.log"
 if [[ "$interactive" == true ]]; then
   start visualization /usr/bin/python3 -m shield_vio.ros2.mission_visualization --world "$out/world.sdf"
   start rviz ros2 run rviz2 rviz2 -d "$PWD/assets/simulation/live_mission.rviz" --ros-args -p use_sim_time:=true
