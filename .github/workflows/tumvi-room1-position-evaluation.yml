@@ -1,0 +1,40 @@
+name: TUM-VI room1 archived position evaluation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/tumvi-room1-position-evaluation.yml'
+      - 'scripts/evaluate_tumvi_room1_openvins.py'
+      - 'tests/test_tumvi_room1_position_evaluation.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[dev]'
+      - run: pytest -q tests/test_tumvi_room1_position_evaluation.py
+      - name: Acquire exact archived replay and byte-identical reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17098102373" | jq -e '.expired == false and .workflow_run.id == 50014757068 and .digest == "sha256:56b8540703649ed73cbf7d0f7efaedca5e79d7dab93e2f811fbbb4b8a9cdd977"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17098102373/zip" > replay.zip
+          curl --fail --proto '=https' --max-time 120 'https://raw.githubusercontent.com/rpng/open_vins/69488123ed9362dd44b6f28e7f4680abbff1442b/ov_data/tum_vi/dataset-room1_512_16.csv' -o reference.csv
+      - run: python -m scripts.evaluate_tumvi_room1_openvins --replay replay.zip --reference reference.csv --output evaluation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tumvi-room1-position-evaluation
+          path: evaluation/position_evaluation.json
+          if-no-files-found: warn
+          retention-days: 30
