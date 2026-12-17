@@ -49,3 +49,10 @@ heuristic supervisor is not a calibrated probability. Even all engineering
 gates passing does not establish statistical superiority, generalization, or
 the frozen H1–H5 research claims. Those require the separate registered
 predictor, calibration and held-out evaluation protocol.
+
+
+## Shutdown failure diagnosis (2026-12-16)
+
+The 2026-12-14 [EuRoC stereo SLAM run](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49267836506) and [Gazebo stereo SLAM run](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49267836589) both emitted measurements but returned 124 during process-group shutdown. On EuRoC MH_02_easy, the logged database integrity check passed (149 stored nodes, 36 distinct global constraints); 130 shared source samples supported an exploratory position-aligned raw/optimized ATE RMSE of 0.13991/0.03411 m. Raw odometry source coverage was 77.86%, optimized graph source coverage 4.34%. On Gazebo, only five shared source samples (1.39% graph source coverage) were available. These are failed workflow diagnostics, not confirmatory accuracy or validated safety results.
+
+The old shutdown check used only kill -0, which treats an unreaped zombie as present. The candidate distinguishes live members from zombie-only groups, logs any surviving live group before escalation and preserves the actual leader status. True forced shutdown remains failure 124. Whether zombies caused the prior failures is not established; rerun and inspect process evidence, database integrity and exported support. Do not waive shutdown or coverage gates.
