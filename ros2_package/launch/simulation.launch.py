@@ -8,6 +8,8 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 
+from shield_vio.ros2.simulation_profiles import validate_options
+
 
 def setup(context):
     def val(name):
@@ -21,6 +23,11 @@ def setup(context):
         raise ValueError("invalid mode or condition")
     if condition == "manual" and gui == "false":
         raise ValueError("manual requires gui:=true; use clean or fault headless")
+    scene, profile, obstacle = val("scene"), val("fault_profile"), val("obstacle")
+    smoke = val("smoke").lower()
+    if smoke not in ("true", "false"):
+        raise ValueError("smoke must be true/false")
+    validate_options(scene, condition, profile, obstacle, smoke == "true", gui == "true")
     root = Path(get_package_share_directory("shield_vio"))
     output = Path(val("output")).expanduser().resolve()
     ws = Path(val("openvins_ws")).expanduser().resolve()
@@ -28,6 +35,9 @@ def setup(context):
         raise FileNotFoundError("source-built OpenVINS workspace required")
     cmd = ["bash", str(root / "scripts/run_live_vio_mission.sh"), condition,
            mode, str(output), str(ws) if frontend == "openvins" else "-"]
+    cmd.extend([f"--scene={scene}", f"--fault-profile={profile}", f"--obstacle={obstacle}"])
+    if smoke == "true":
+        cmd.append("--smoke")
     if gui == "true":
         cmd.append("--interactive")
     if frontend == "stereo":
@@ -41,9 +51,11 @@ def setup(context):
 def generate_launch_description():
     name = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
     defaults = {"gui": "true", "frontend": "stereo", "mode": "shield",
-                "condition": "manual", "output": str(Path.home() / "shield_vio_runs" / name),
+                "condition": "manual", "scene": "lab", "fault_profile": "combined",
+                "obstacle": "moving", "smoke": "false", "output": str(Path.home() / "shield_vio_runs" / name),
                 "openvins_ws": str(Path.home() / "shield_openvins_ws")}
     return LaunchDescription([
         *[DeclareLaunchArgument(k, default_value=v) for k, v in defaults.items()],
         OpaqueFunction(function=setup),
     ])
+

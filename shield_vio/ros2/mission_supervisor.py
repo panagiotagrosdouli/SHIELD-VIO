@@ -1,6 +1,7 @@
 """Simulator-only sole command authority and causal health/graph input gate."""
 import argparse
 import csv
+import json
 import math
 import time
 from pathlib import Path
@@ -51,6 +52,7 @@ def main():
     policy = Supervisor(args.mode == "shield")
     sim = node.create_publisher(Twist, "/shield_lab/gz_cmd_vel", 1)
     status = node.create_publisher(String, "/mission/supervisor_state", 10)
+    telemetry = node.create_publisher(String, "/mission/health_telemetry", 10)
     recent = {}
     manual_hold = False
 
@@ -178,6 +180,17 @@ def main():
         msg.linear.x, msg.angular.z = v, w
         sim.publish(msg)
         status.publish(String(data=state))
+        # Observed health for display only. Not a calibrated probability or truth.
+        telemetry.publish(String(data=json.dumps({
+            "stamp_ns": t,
+            "heuristic_score": score if math.isfinite(score) else None,
+            "visual_features": visual,
+            "position_cov_trace_m2": covariance if math.isfinite(covariance) else None,
+            "sensor_ok": sensor_ok, "map_ok": map_ok, "scan_ok": scan_ok,
+            "requested_v": requested[0] if requested is not None and math.isfinite(requested[0]) else None,
+            "applied_v": v,
+            "applied_w": w,
+        }, allow_nan=False)))
         writer.writerow([t, now, state, score, visual, covariance, int(sensor_ok), int(map_ok),
                          int(scan_ok), *(requested or (0., 0.)), v, w])
 
@@ -197,3 +210,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

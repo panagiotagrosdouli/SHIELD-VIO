@@ -369,3 +369,20 @@ global relocalization. Require observed obstacle motion, fused-state messages,
 intact databases, clean-arm global loop constraints, paired fault delivery and
 camera hold/resume. These are exploratory engineering gates, not statistical
 proof of superiority or the frozen paper protocol.
+
+
+## Indoor research simulation (opt-in)
+
+The new exploratory profile adds a two-room scene with doorways, cabinets, a
+physical moving obstacle, six-goal autonomous navigation and separate visual
+or inertial fault scenarios. Existing lab defaults and paper protocols remain
+unchanged. After the same native ROS 2 installation:
+
+```bash
+ros2 launch shield_vio simulation.launch.py scene:=indoor
+```
+
+See [indoor simulation instructions](../../docs/ros2/INDOOR_SIMULATION.md)
+for smoke validation, frontend-specific paired experiments, offline evidence
+gates and limitations. The live health score is heuristic, not a calibrated
+failure probability. The new profile must pass its own runtime checks.

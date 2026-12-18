@@ -5,12 +5,20 @@ set -eo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 launch_root="$root/shield_vio/ros2"
 if [[ "${SHIELD_VIO_INSTALLED:-0}" == 1 ]]; then launch_root="$root/launch"; fi
-if [[ $# < 4 || $# > 6 ]]; then echo "usage: $0 clean|fault|manual baseline|shield OUTPUT OPENVINS_WS [--interactive] [--stereo]"; exit 2; fi
+if [[ $# < 4 ]]; then echo "usage: $0 clean|fault|manual baseline|shield OUTPUT OPENVINS_WS [--interactive] [--stereo] [--scene=indoor] [--fault-profile=combined|camera|imu] [--obstacle=moving|parked] [--smoke]"; exit 2; fi
 condition="$1"; mode="$2"; out="$(realpath -m "$3")"; ws="$4"
 shift 4
-interactive=false; frontend=openvins
+interactive=false; frontend=openvins; scene=lab; fault_profile=combined; obstacle=moving; smoke=false
 for arg in "$@"; do
-  case "$arg" in --interactive) interactive=true;; --stereo) frontend=stereo;; *) exit 2;; esac
+  case "$arg" in
+    --interactive) interactive=true;;
+    --stereo) frontend=stereo;;
+    --scene=*) scene="${arg#*=}";;
+    --fault-profile=*) fault_profile="${arg#*=}";;
+    --obstacle=*) obstacle="${arg#*=}";;
+    --smoke) smoke=true;;
+    *) echo "Unknown option: $arg"; exit 2;;
+  esac
 done
 if [[ "$interactive" == true ]]; then
   [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || { echo "No graphical session"; exit 2; }
@@ -18,6 +26,8 @@ fi
 if [[ "$frontend" == openvins ]]; then ws="$(realpath "$ws")"; fi
 [[ "$condition" == clean || "$condition" == fault || ( "$condition" == manual && "$interactive" == true ) ]]
 [[ "$mode" == baseline || "$mode" == shield ]]
+# Validate optional research profiles before creating output or starting ROS.
+PYTHONPATH="$root:${PYTHONPATH:-}" /usr/bin/python3 -c 'import sys; from shield_vio.ros2.simulation_profiles import validate_options; validate_options(*sys.argv[1:5], smoke=sys.argv[5]=="true", interactive=sys.argv[6]=="true")' "$scene" "$condition" "$fault_profile" "$obstacle" "$smoke" "$interactive"
 [[ ! -e "$out" ]]
 mkdir -p "$out"
 cd "$root"
@@ -33,7 +43,14 @@ export ROS_LOG_DIR="$out/ros_logs"
 ros2 daemon stop >/dev/null 2>&1 || true
 if [[ -n "$(ros2 node list --no-daemon)" ]]; then echo "ROS domain not empty"; exit 1; fi
 appearance_seed="${SHIELD_MISSION_SEED:-1729}"
-/usr/bin/python3 -m scripts.build_gazebo_mission_world --output "$out/world.sdf" --seed "$appearance_seed"
+world_builder=scripts.build_gazebo_mission_world
+if [[ "$scene" == indoor ]]; then world_builder=scripts.build_gazebo_indoor_world; fi
+/usr/bin/python3 -m "$world_builder" --output "$out/world.sdf" --seed "$appearance_seed"
+if [[ "$scene" == indoor ]]; then
+  /usr/bin/python3 -m scripts.indoor_run_manifest --output "$out" --condition "$condition" \
+    --mode "$mode" --frontend "$frontend" --fault-profile "$fault_profile" \
+    --obstacle "$obstacle" --seed "$appearance_seed" --smoke "$smoke" --interactive "$interactive"
+fi
 printf '%s\n' "$appearance_seed" > "$out/appearance_seed.txt"
 if [[ "$frontend" == openvins ]]; then
   /usr/bin/python3 -m scripts.configure_live_openvins --world "$out/world.sdf" \
@@ -84,7 +101,7 @@ if [[ "$frontend" == openvins ]]; then
   start vio_adapter /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter --output "$out/vio_adapter.json"
 fi
 start stereo_bridge /usr/bin/python3 -m shield_vio.ros2.gazebo_stereo_bridge --world "$out/world.sdf" --imu-origin
-start faults /usr/bin/python3 -m shield_vio.ros2.mission_fault_relay --condition "$condition" --output "$out/faults.csv"
+start faults /usr/bin/python3 -m shield_vio.ros2.mission_fault_relay --condition "$condition" --output "$out/faults.csv" --scene "$scene" --fault-profile "$fault_profile" --obstacle "$obstacle"
 supervisor_args=()
 if [[ "$interactive" == true ]]; then supervisor_args=(--operator-controls); fi
 start supervisor /usr/bin/python3 -m shield_vio.ros2.mission_supervisor --mode "$mode" --output "$out/commands.csv" "${supervisor_args[@]}"
@@ -114,8 +131,8 @@ if [[ "$interactive" == true ]]; then
   gazebo=${pids[-1]}
   start visualization /usr/bin/python3 -m shield_vio.ros2.mission_visualization --world "$out/world.sdf"
   start rviz ros2 run rviz2 rviz2 -d "$PWD/assets/simulation/live_mission.rviz" --ros-args -p use_sim_time:=true
-  start panel /usr/bin/python3 -m shield_vio.ros2.mission_panel --condition "$condition" --mode "$mode" --frontend "$frontend"
-  start mission /usr/bin/python3 -m shield_vio.ros2.mission_nav2 --interactive --output "$out/mission.json"
+  start panel /usr/bin/python3 -m shield_vio.ros2.mission_panel --condition "$condition" --mode "$mode" --frontend "$frontend" --scene "$scene" --fault-profile "$fault_profile" --obstacle "$obstacle"
+  start mission /usr/bin/python3 -m shield_vio.ros2.mission_nav2 --interactive --scene "$scene" --output "$out/mission.json"
   mission=${pids[-1]}
   # Closing either GUI or readiness process ends the interactive session.
   while true; do
@@ -131,7 +148,9 @@ fi
 start gazebo gz sim -v 3 -s -r --headless-rendering "$out/world.sdf"
 gazebo=${pids[-1]}
 status=0
-/usr/bin/python3 -m shield_vio.ros2.mission_nav2 --output "$out/mission.json" 2>&1 | tee "$out/mission.log" || status=$?
+mission_args=(--scene "$scene")
+if [[ "$smoke" == true ]]; then mission_args+=(--smoke); fi
+/usr/bin/python3 -m shield_vio.ros2.mission_nav2 "${mission_args[@]}" --output "$out/mission.json" 2>&1 | tee "$out/mission.log" || status=$?
 stop "$nav2"
 stop "$supervisor"
 stop "$evidence"
@@ -141,3 +160,4 @@ stop "$gazebo"
 test -s "$out/map.db"
 /usr/bin/python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute("PRAGMA integrity_check").fetchone()==("ok",)' "$out/map.db"
 exit "$status"
+

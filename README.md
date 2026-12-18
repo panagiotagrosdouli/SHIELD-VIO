@@ -347,3 +347,18 @@ ros2 launch shield_vio simulation.launch.py
 This opens real Gazebo, RViz2 and the SHIELD panel, using the stereo frontend
 by default. See [ROS 2 documentation](shield_vio/ros2/README.md) for the
 optional OpenVINS workspace, headless missions and evidence limitations.
+
+
+### Indoor navigation research profile (experimental)
+
+An opt-in two-room Gazebo scene adds structured visual features, doorways, a
+moving obstacle, a repeat-visit route, selectable visual/IMU faults, a live
+heuristic-health dashboard and matched baseline/SHIELD engineering experiments.
+
+```bash
+ros2 launch shield_vio simulation.launch.py scene:=indoor
+```
+
+See [indoor simulation instructions](docs/ros2/INDOOR_SIMULATION.md). Runtime
+success requires new smoke evidence; stereo-only navigation is not fused VIO,
+and the supervisor still does not use a validated calibrated predictor.

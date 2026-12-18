@@ -1,0 +1,54 @@
+name: Indoor Gazebo stereo navigation smoke
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/indoor-simulation-smoke.yml'
+      - 'scripts/build_gazebo_indoor_world.py'
+      - 'scripts/indoor_run_manifest.py'
+      - 'scripts/evaluate_indoor_mission.py'
+      - 'scripts/run_indoor_matrix.py'
+      - 'shield_vio/ros2/simulation_profiles.py'
+      - 'tests/test_indoor_simulation.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: indoor-navigation-smoke-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  stereo-smoke:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Gazebo and ROS 2 navigation runtime
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git python3-opencv python3-numpy python3-yaml python3-pil ros-jazzy-rtabmap-ros ros-jazzy-nav2-bringup ros-jazzy-navigation2 ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge libegl-mesa0 libgl1-mesa-dri
+      - name: Determinism and profile contract tests
+        run: |
+          /usr/bin/python3 -m unittest discover -s tests -p test_indoor_simulation.py -v
+          bash -n scripts/run_live_vio_mission.sh
+      - name: Live headless stereo navigation
+        run: |
+          set +e
+          out=results/indoor-smoke
+          bash scripts/run_live_vio_mission.sh clean baseline "$out" - --stereo --scene=indoor --obstacle=parked --smoke
+          status=$?
+          mkdir -p "$out"
+          printf '%s\n' "$status" > "$out/runner_exit_code.txt"
+          /usr/bin/python3 -m scripts.evaluate_indoor_mission --run "$out" --exit-code "$status"
+          exit $?
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: indoor-navigation-smoke-evidence
+          path: results/indoor-smoke/
+          if-no-files-found: warn
+          retention-days: 30
