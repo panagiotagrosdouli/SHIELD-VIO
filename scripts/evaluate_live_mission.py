@@ -48,7 +48,9 @@ def nearest(t, query, max_ns=100_000_000):
     return i if abs(int(t[i])-query)<=max_ns else None
 
 
-def evaluate(root):
+def evaluate(root, *, frontend="openvins"):
+    if frontend not in ("openvins", "stereo"):
+        raise ValueError("invalid frontend")
     m=json.loads((root/"mission.json").read_text())
     out={"mission_started":m["mission_started"],"completed_goals":m["completed_goals"],
          "goal_count":m["goal_count"],"mission_complete":m["mission_complete"],
@@ -100,7 +102,7 @@ def evaluate(root):
     fault_report=fault_evidence(fault_rows,list(series.values()),start,end)
     obstacle_report=obstacle_evidence(rows(root/"evaluation_only/obstacle.csv"),start,end)
     database=audit_db(root/"map.db")
-    vio=json.loads((root/"vio_adapter.json").read_text())
+    vio=json.loads((root/"vio_adapter.json").read_text()) if frontend=="openvins" else {}
     graph=json.loads((root/"slam/summary.json").read_text())
     total=(end-start)/1e9
     return out | {"observability":"observed" if supported else "no_shared_support",
@@ -170,3 +172,4 @@ def main():
 
 if __name__=="__main__":
     main()
+

@@ -1,6 +1,10 @@
 """Small ROS 2 / Tk simulator control and telemetry panel; no physical motion topic."""
 import argparse
+import json
+import math
 import time
+
+from shield_vio.ros2.simulation_profiles import FAULT_PROFILES, OBSTACLE_MODES, SCENES
 
 
 def main():
@@ -18,6 +22,9 @@ def main():
     p.add_argument("--condition", choices=("clean", "fault", "manual"), required=True)
     p.add_argument("--frontend", choices=("stereo", "openvins"), required=True)
     p.add_argument("--mode", choices=("baseline", "shield"), required=True)
+    p.add_argument("--scene", choices=SCENES, default="lab")
+    p.add_argument("--fault-profile", choices=FAULT_PROFILES, default="combined")
+    p.add_argument("--obstacle", choices=OBSTACLE_MODES, default="moving")
     a = p.parse_args()
     rclpy.init()
     node = rclpy.create_node("mission_operator_panel")
@@ -25,16 +32,24 @@ def main():
     hold = node.create_publisher(Bool, "/mission/operator_hold", 10)
     root = tk.Tk()
     root.title("SHIELD-VIO | Live simulator")
-    root.minsize(420, 400)
+    root.minsize(520, 525)
     frame = ttk.Frame(root, padding=16)
     frame.pack(fill="both", expand=True)
     ttk.Label(frame, text="SHIELD-VIO   /   SIMULATION ONLY", font=("TkDefaultFont", 14, "bold")).pack(anchor="w")
     ttk.Label(frame, text=f"{a.frontend.upper()}  |  {a.mode.upper()}  |  {a.condition.upper()}").pack(anchor="w")
+    ttk.Label(frame, text=f"{a.scene.upper()}  |  obstacle: {a.obstacle}  |  faults: "
+              f"{a.fault_profile if a.condition == 'fault' else a.condition}").pack(anchor="w")
+    ttk.Label(frame, text="Heuristic health score (not a probability)").pack(anchor="w", pady=(12, 0))
+    score = tk.DoubleVar(value=0.0)
+    health_bar = ttk.Progressbar(frame, maximum=1.0, variable=score, mode="determinate")
+    health_bar.pack(fill="x")
+    health_bar.state(["disabled"])
     ready = False
     last = {}
     values = {"Mission": "Waiting for map and Nav2", "Supervisor": "No messages",
               "Fault": "No messages", "Odometry": "No messages",
-              "SLAM": "No messages", "Sensors": "No messages"}
+              "SLAM": "No messages", "Sensors": "No messages",
+              "Health": "No messages", "Commands": "No messages"}
     labels = {}
     for key in values:
         row = ttk.Frame(frame)
@@ -63,6 +78,27 @@ def main():
             loops.add(tuple(sorted((msg.ref_id, msg.loop_closure_id))))
         record("SLAM", f"Node {msg.ref_id} | observed loop pairs: {len(loops)}")
 
+    def health(msg):
+        try:
+            d = json.loads(msg.data)
+            value = d["heuristic_score"]
+            cov = d["position_cov_trace_m2"]
+            if value is None or not math.isfinite(value):
+                raise ValueError("unavailable score")
+            health_bar.state(["!disabled"])
+            score.set(max(0., min(1., value)))
+            cov_text = f"{cov:.3f} m²" if cov is not None else "unavailable"
+            record("Health", f"score {value:.2f} | ORB {d['visual_features']} | cov {cov_text}")
+            requested = d["requested_v"]
+            request_text = f"{requested:.2f}" if requested is not None else "unavailable"
+            record("Commands", f"requested {request_text} → {d['applied_v']:.2f} m/s; "
+                   f"ω {d['applied_w']:.2f} rad/s")
+        except (ValueError, KeyError, TypeError):
+            health_bar.state(["disabled"])
+            record("Health", "Invalid/unavailable telemetry")
+            record("Commands", "Invalid/unavailable telemetry")
+
+    node.create_subscription(String, "/mission/health_telemetry", health, 10)
     node.create_subscription(UInt64, "/mission/start_ns", start, 10)
     node.create_subscription(String, "/mission/supervisor_state",
                              lambda m: record("Supervisor", m.data), 10)
@@ -85,7 +121,8 @@ def main():
     ttk.Button(frame, text="Release hold (health gate still active)",
                command=lambda: hold.publish(Bool(data=False))).pack(fill="x")
     ttk.Label(frame, text="Send goals using RViz. This panel never publishes velocity.\n"
-              "Fault buttons enabled only in manual sessions. Not an emergency stop.",
+              "Fault buttons enabled only in manual sessions. Not an emergency stop.\n"
+              "Gyro faults affect fused VIO, not stereo-only odometry.",
               wraplength=390).pack(anchor="w", pady=8)
 
     def update():
@@ -97,6 +134,8 @@ def main():
         now = time.monotonic()
         values["Sensors"] = " | ".join(f"{k}: {'live' if now-last.get(k,-1000)<2 else 'stale'}"
                                        for k in ("camera","imu","lidar"))
+        if now-last.get("Health", -1000) > 2:
+            health_bar.state(["disabled"])
         for key, label in labels.items():
             stale = key not in ("Mission","Sensors") and now-last.get(key,-1000)>2
             label.set(values[key] + (" [stale]" if stale else ""))
@@ -119,3 +158,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

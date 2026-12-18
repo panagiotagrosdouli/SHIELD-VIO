@@ -5,6 +5,8 @@ import math
 import time
 from pathlib import Path
 
+from shield_vio.ros2.simulation_profiles import SCENES, goal_route
+
 
 def main():
     import rclpy
@@ -24,10 +26,16 @@ def main():
 
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--deadline", type=float, default=240.)
+    p.add_argument("--deadline", type=float, default=None)
+    p.add_argument("--scene", choices=SCENES, default="lab")
     p.add_argument("--interactive", action="store_true", help="announce readiness, never send goals")
     p.add_argument("--smoke", action="store_true", help="one short goal in an existing interactive session")
     args = p.parse_args()
+    if args.deadline is None:
+        args.deadline = (90. if args.smoke else 360.) if args.scene == "indoor" else 240.
+    if not math.isfinite(args.deadline) or args.deadline <= 0:
+        p.error("--deadline must be positive and finite")
+    goals = goal_route(args.scene, args.smoke)
     if args.smoke and args.interactive:
         p.error("--smoke and --interactive are mutually exclusive")
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -59,7 +67,8 @@ def main():
     node.create_subscription(OccupancyGrid, "/map", grid,
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     node.create_subscription(String, "/mission/supervisor_state", supervisor, 10)
-    result = {"interactive": args.interactive, "goal_count": 0 if args.interactive else (1 if args.smoke else 8), "goals": [], "mission_started": False, "confirmatory": False}
+    result = {"interactive": args.interactive, "goal_count": 0 if args.interactive else len(goals), "goals": [], "mission_started": False, "confirmatory": False}
+    result["scene"] = args.scene
     active = None
 
     def now():
@@ -121,7 +130,7 @@ def main():
         start = now()
         result.update(mission_started=True, start_ns=start, map_origin=[x0,y0,yaw],
                       last_readiness=last_readiness.copy(), smoke=args.smoke)
-        if not args.smoke:
+        if not args.smoke or args.scene == "indoor":
             start_pub.publish(UInt64(data=start))
         if args.interactive:
             result["ready_ns"] = start
@@ -135,9 +144,9 @@ def main():
                     next_announce = time.monotonic()+1.
             return
         sim_end = start + int(args.deadline*1e9)
-        wall_end = time.monotonic()+900
+        wall_end = time.monotonic()+(420 if args.scene == "indoor" and args.smoke else 900)
         # Two circuits including explicit revisits. Goals are not simulator truth.
-        goals = [(1., 0., 0.)] if args.smoke else [(1.4,0.,0.), (1.4,1.2,math.pi/2), (0.,1.2,math.pi), (0.,0.,-math.pi/2)]*2
+        # The route was selected before readiness; transform from the estimated initial pose.
         for index, (x, y, angle) in enumerate(goals):
             record = {"index": index, "attempts": [], "succeeded": False}
             result["goals"].append(record)
@@ -203,9 +212,10 @@ def main():
         print(json.dumps(result,indent=2),flush=True)
         node.destroy_node()
         rclpy.try_shutdown()
-    if not result["mission_started"] or "error" in result or (args.smoke and not result["mission_complete"]):
+    if not result["mission_started"] or "error" in result or ((args.smoke or (args.scene == "indoor" and not args.interactive)) and not result["mission_complete"]):
         raise SystemExit(1)
 
 
 if __name__ == "__main__":
     main()
+

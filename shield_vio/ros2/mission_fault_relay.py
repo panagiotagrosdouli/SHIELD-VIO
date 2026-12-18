@@ -4,7 +4,9 @@ import copy
 import csv
 from pathlib import Path
 
-from shield_vio.ros2.mission_policy import fault_at, obstacle_target
+from shield_vio.ros2.simulation_profiles import (
+    FAULT_PROFILES, OBSTACLE_MODES, SCENES, scheduled_fault, obstacle_position_target,
+)
 from shield_vio.ros2.interactive_policy import ManualFault
 
 
@@ -19,6 +21,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--condition", choices=("clean", "fault", "manual"), required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--scene", choices=SCENES, default="lab")
+    p.add_argument("--fault-profile", choices=FAULT_PROFILES, default="combined")
+    p.add_argument("--obstacle", choices=OBSTACLE_MODES, default="moving")
     args = p.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     log = args.output.open("w", newline="")
@@ -55,7 +60,7 @@ def main():
         elapsed = (stamp - start) / 1e9 if start is not None else -1
         nonlocal newest
         newest = max(newest, stamp)
-        fault = fault_at(elapsed) if args.condition == "fault" else "none"
+        fault = scheduled_fault(elapsed, args.fault_profile) if args.condition == "fault" else "none"
         if args.condition == "manual":
             fault = manual.active(stamp)
         return stamp, elapsed, fault
@@ -93,7 +98,7 @@ def main():
             fault_status.publish(String(data=fault))
         writer.writerow([stamp, "imu", fault if fault == "gyro_bias" else "none", before, msg.angular_velocity.z])
         if start is not None:
-            desired = obstacle_target(elapsed)
+            desired = obstacle_position_target(elapsed, args.obstacle, args.scene)
             if desired != target:
                 target = desired
                 obstacle.publish(Float64(data=desired))
@@ -117,3 +122,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
