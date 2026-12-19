@@ -18,7 +18,8 @@ REPLACEMENTS = {
 HEADER = "ov_msckf/src/ros/ROS2Visualizer.h"
 CPP = "ov_msckf/src/ros/ROS2Visualizer.cpp"
 MAIN = "ov_msckf/src/run_subscribe_msckf.cpp"
-FILES = (HEADER, "ov_msckf/src/ros/ROSVisualizerHelper.h", CPP, MAIN)
+MANAGER = "ov_msckf/src/core/VioManager.cpp"
+FILES = (HEADER, "ov_msckf/src/ros/ROSVisualizerHelper.h", CPP, MAIN, MANAGER)
 
 
 def expected(original):
@@ -65,6 +66,16 @@ def runtime_export(filename, source):
   }
   pub_shield_fused_odom->publish(fused);
 """
+        return replace_once(source, old, new)
+    if filename == MANAGER:
+        # A successful ZUPT advances the real filter state but returns before
+        # the normal feature-update path sets timelastupdate. Without this,
+        # initialized() remains false while the stationary robot waits for Nav2.
+        old = """      assert(state->_timestamp == message.timestamp);
+      propagator->clean_old_imu_measurements"""
+        new = """      assert(state->_timestamp == message.timestamp);
+      timelastupdate = state->_timestamp;
+      propagator->clean_old_imu_measurements"""
         return replace_once(source, old, new)
     if filename == MAIN:
         # The ROS2 IMU callback and detached camera update otherwise share
