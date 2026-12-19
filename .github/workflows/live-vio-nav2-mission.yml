@@ -92,7 +92,7 @@ jobs:
         if: always()
         run: |
           mkdir -p results/live-mission
-          git rev-parse HEAD > results/live-mission/repository-revision.txt
+          git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD > results/live-mission/repository-revision.txt
           printf '%s\n' "$OPENVINS_REVISION" > results/live-mission/openvins-revision.txt
           dpkg-query -W > results/live-mission/installed-packages.txt
       - uses: actions/upload-artifact@v4
