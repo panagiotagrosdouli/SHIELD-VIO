@@ -13,6 +13,8 @@ on:
       - 'scripts/audit_rtabmap_db.py'
       - 'scripts/build_gazebo_mission_world.py'
       - 'shield_vio/ros2/stereo_slam.launch.py'
+      - 'shield_vio/ros2/simulation.launch.py'
+      - 'scripts/install_live_simulation.sh'
   workflow_dispatch:
     inputs:
       repeat_seeds:
@@ -86,6 +88,13 @@ jobs:
             done
           done
           /usr/bin/python3 -m scripts.evaluate_live_mission --root results/live-mission
+      - name: Record runtime provenance
+        if: always()
+        run: |
+          mkdir -p results/live-mission
+          git rev-parse HEAD > results/live-mission/repository-revision.txt
+          printf '%s\n' "$OPENVINS_REVISION" > results/live-mission/openvins-revision.txt
+          dpkg-query -W > results/live-mission/installed-packages.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
