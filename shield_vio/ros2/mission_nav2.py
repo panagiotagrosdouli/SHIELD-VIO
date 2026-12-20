@@ -124,6 +124,7 @@ def main():
     map_ready = False
     last_readiness = {}
     state = "UNKNOWN"
+    health = {"sensor_ok": False, "map_ok": False, "scan_ok": False}
     recovery_epoch = 0
     latest_odom_stamp = -1
     latest_tf_stamp = -1
@@ -135,6 +136,15 @@ def main():
     def supervisor(m):
         nonlocal state
         state = m.data
+
+    def telemetry(m):
+        nonlocal health
+        try:
+            value = json.loads(m.data)
+            health = {key: bool(value.get(key, False))
+                      for key in ("sensor_ok", "map_ok", "scan_ok")}
+        except (TypeError, ValueError, json.JSONDecodeError):
+            health = {"sensor_ok": False, "map_ok": False, "scan_ok": False}
 
     def epoch(m):
         nonlocal recovery_epoch
@@ -150,6 +160,7 @@ def main():
     node.create_subscription(OccupancyGrid, "/map", grid,
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     node.create_subscription(String, "/mission/supervisor_state", supervisor, 10)
+    node.create_subscription(String, "/mission/health_telemetry", telemetry, 10)
     node.create_subscription(UInt64, args.recovery_epoch_topic, epoch, 10)
     node.create_subscription(Odometry, "/mission/odom", odom, 20)
     result = {"interactive": args.interactive, "goal_count": 0 if args.interactive else len(goals),
@@ -200,7 +211,9 @@ def main():
                     odom_stamp_ns=latest_odom_stamp, tf_stamp_ns=latest_tf_stamp,
                     map_tf_available=latest_tf_stamp >= 0)
             if recovery.phase is Phase.TRANSFER_PENDING:
-                recovery.ready_for_replan(wall, recovery_token, supervisor_state=state)
+                recovery.ready_for_replan(
+                    wall, recovery_token, supervisor_state=state,
+                    health_ok=all(health.values()))
             if recovery.phase is Phase.REPLAN_PENDING:
                 return True
             if recovery.phase is Phase.FAILED:
@@ -360,6 +373,7 @@ def main():
                             result["recovery_last_supervisor_state"] = state
                             result["recovery_latest_odom_stamp_ns"] = latest_odom_stamp
                             result["recovery_latest_tf_stamp_ns"] = latest_tf_stamp
+                            result["recovery_last_health"] = health.copy()
                             result["error"] = (recovery.reason if recovery is not None and recovery.reason
                                                else (f"recovery did not reach replan; phase={result['recovery_phase']}"
                                                      if recovery is not None else reason))
