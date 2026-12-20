@@ -1,0 +1,48 @@
+name: Continuous VIO epoch replay and recovery contract
+on:
+  workflow_run:
+    workflows: ['Real Gazebo moving OpenVINS handoff pilot']
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  replay:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Recovery contract unit tests
+        run: |
+          python3 -m unittest discover -s tests -p test_recovery_contract.py -v
+          python3 -m unittest discover -s tests -p test_moving_vio_handoff.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50597154343
+          github-token: ${{ github.token }}
+          name: live-vio-nav2-mission-evidence-1729
+          path: source-map
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          name: moving-vio-handoff-evidence
+          path: trial
+      - name: Replay estimated continuous odometry from actual moving evidence
+        run: |
+          set -eo pipefail
+          map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
+          test "$(cat "$map_root/repository-revision.txt")" = a0785283c312fbddc0f8cb027b699b97aa332124
+          trial_root="$(find trial -name moving_report.json -print -quit | xargs dirname)"
+          python3 -m scripts.replay_continuous_vio_handoff --source "$map_root/clean_baseline" --trial "$trial_root" --output results/continuity
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: continuous-vio-replay-evidence
+          path: results/continuity/
+          if-no-files-found: warn
+          retention-days: 30
