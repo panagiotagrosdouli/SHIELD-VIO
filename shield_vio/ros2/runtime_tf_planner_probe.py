@@ -49,7 +49,8 @@ def main():
     if os.environ.get('ROS_DOMAIN_ID')!='91' or os.environ.get('SHIELD_TF_PROBE')!='1': raise SystemExit('isolated simulator only')
     graph=rows(a.graph); prior=rows(t/'prior_vio.csv')
     rclpy.init(); node=rclpy.create_node('shield_recovery_tf_probe',parameter_overrides=[Parameter('use_sim_time',value=True)])
-    broadcaster=TransformBroadcaster(node); buffer=Buffer(); listener=TransformListener(buffer,node)
+    broadcaster=TransformBroadcaster(node); buffer=Buffer()
+    _listener=TransformListener(buffer,node)  # Keep the TF listener alive for the lifetime of the node.
     grid=None; transfer=None; last=-1; latest=None; count=0; invalid=False; last_wall=0.; base='shield_probe_base'; odom='shield_probe_odom'
     report={'passed':False,'motion_authorized':False,'truth_used':False,'plans':[],'private_frames':[odom,base]}
     def grid_cb(m):
