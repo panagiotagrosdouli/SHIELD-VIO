@@ -23,8 +23,11 @@ class ContractTests(unittest.TestCase):
                                                 tf_stamp_ns=111, map_tf_available=True))
         self.assertTrue(r.observe_localization(7., token, epoch=5, odom_stamp_ns=101,
                                                tf_stamp_ns=111, map_tf_available=True))
-        self.assertFalse(r.ready_for_replan(8., token, supervisor_state="RUN"))
-        self.assertTrue(r.ready_for_replan(10., token, supervisor_state="RUN"))
+        self.assertFalse(r.ready_for_replan(8., token, supervisor_state="RUN", health_ok=False))
+        self.assertFalse(r.ready_for_replan(9., token, supervisor_state="INDEPENDENT_STOP",
+                                            health_ok=True))
+        self.assertTrue(r.ready_for_replan(11., token, supervisor_state="INDEPENDENT_STOP",
+                                           health_ok=True))
         self.assertTrue(r.acknowledge_replan(11., token, goal="goal-a"))
         self.assertTrue(r.motion_allowed)
 
@@ -37,8 +40,8 @@ class ContractTests(unittest.TestCase):
         r.observe_restart_epoch(4., token, epoch=2)
         r.observe_localization(5., token, epoch=2, odom_stamp_ns=11, tf_stamp_ns=11,
                                map_tf_available=True)
-        r.ready_for_replan(6., token, supervisor_state="RUN")
-        self.assertTrue(r.ready_for_replan(8., token, supervisor_state="RUN"))
+        r.ready_for_replan(6., token, supervisor_state="RUN", health_ok=True)
+        self.assertTrue(r.ready_for_replan(8., token, supervisor_state="RUN", health_ok=True))
         self.assertFalse(r.acknowledge_replan(8., token, goal="goal-b"))
         self.assertFalse(r.motion_allowed)
         self.assertEqual(r.phase, Phase.FAILED)
