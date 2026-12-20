@@ -357,6 +357,9 @@ def main():
                             result["recovery_phase"] = recovery.phase.name if recovery is not None else None
                             result["recovery_contract_reason"] = recovery.reason if recovery is not None else None
                             result["recovery_epoch_observed"] = recovery_epoch
+                            result["recovery_last_supervisor_state"] = state
+                            result["recovery_latest_odom_stamp_ns"] = latest_odom_stamp
+                            result["recovery_latest_tf_stamp_ns"] = latest_tf_stamp
                             result["error"] = (recovery.reason if recovery is not None and recovery.reason
                                                else (f"recovery did not reach replan; phase={result['recovery_phase']}"
                                                      if recovery is not None else reason))
