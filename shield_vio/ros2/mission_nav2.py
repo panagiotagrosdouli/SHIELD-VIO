@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from shield_vio.ros2.simulation_profiles import SCENES, goal_route
+from shield_vio.ros2.mission_recovery import MissionRecoveryCoordinator, Phase
 
 
 _MOTION_PERMITTED_STATES = frozenset(("RUN", "SLOW"))
@@ -63,7 +64,7 @@ def main():
     from geometry_msgs.msg import PoseStamped
     from nav2_msgs.action import NavigateToPose
     from nav2_msgs.srv import ManageLifecycleNodes
-    from nav_msgs.msg import OccupancyGrid
+    from nav_msgs.msg import OccupancyGrid, Odometry
     from rclpy.action import ActionClient
     from rclpy.qos import QoSProfile, DurabilityPolicy
     from rclpy.time import Time
@@ -82,11 +83,20 @@ def main():
     p.add_argument("--smoke", action="store_true", help="one short goal in an existing interactive session")
     p.add_argument("--manage-startup", action="store_true",
                    help="start our private Nav2 lifecycle manager after estimated map/TF readiness")
+    p.add_argument("--allow-recovery", action="store_true",
+                   help="opt into evidence-gated restart and replan after a supervisor stop")
+    p.add_argument("--recovery-timeout", type=float, default=120.)
+    p.add_argument("--recovery-dwell", type=float, default=2.)
+    p.add_argument("--recovery-epoch-topic", default="/mission/recovery_epoch")
     args = p.parse_args()
     if args.deadline is None:
         args.deadline = (90. if args.smoke else 360.) if args.scene == "indoor" else 240.
     if not math.isfinite(args.deadline) or args.deadline <= 0:
         p.error("--deadline must be positive and finite")
+    if not math.isfinite(args.recovery_timeout) or args.recovery_timeout <= 0:
+        p.error("--recovery-timeout must be positive and finite")
+    if not math.isfinite(args.recovery_dwell) or args.recovery_dwell < 0:
+        p.error("--recovery-dwell must be nonnegative and finite")
     goals = goal_route(args.scene, args.smoke)
     if args.smoke and args.interactive:
         p.error("--smoke and --interactive are mutually exclusive")
@@ -112,6 +122,9 @@ def main():
     map_ready = False
     last_readiness = {}
     state = "UNKNOWN"
+    recovery_epoch = 0
+    latest_odom_stamp = -1
+    latest_tf_stamp = -1
 
     def grid(m):
         nonlocal map_ready
@@ -121,15 +134,34 @@ def main():
         nonlocal state
         state = m.data
 
+    def epoch(m):
+        nonlocal recovery_epoch
+        if m.data > recovery_epoch:
+            recovery_epoch = m.data
+
+    def odom(m):
+        nonlocal latest_odom_stamp
+        stamp = m.header.stamp.sec * 10**9 + m.header.stamp.nanosec
+        if stamp > latest_odom_stamp:
+            latest_odom_stamp = stamp
+
     node.create_subscription(OccupancyGrid, "/map", grid,
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     node.create_subscription(String, "/mission/supervisor_state", supervisor, 10)
+    node.create_subscription(UInt64, args.recovery_epoch_topic, epoch, 10)
+    node.create_subscription(Odometry, "/mission/odom", odom, 20)
     result = {"interactive": args.interactive, "goal_count": 0 if args.interactive else len(goals),
               "goals": [], "mission_started": False, "confirmatory": False,
               "recovery_required": False}
     result["scene"] = args.scene
     active = None
     mission_aborted = False
+    recovery = (MissionRecoveryCoordinator(args.recovery_timeout, args.recovery_dwell)
+                if args.allow_recovery else None)
+    recovery_token = None
+    recovery_goal_id = None
+    recovery_baseline_epoch = 0
+    result["recovery_attempts"] = []
 
     def now():
         return node.get_clock().now().nanoseconds
@@ -141,10 +173,43 @@ def main():
             rclpy.spin_once(node, timeout_sec=.1)
         return False
 
+    def sample_recovery_tf():
+        nonlocal latest_tf_stamp
+        try:
+            stamped = buffer.lookup_transform("map", "base_link", Time())
+            stamp = stamped.header.stamp.sec * 10**9 + stamped.header.stamp.nanosec
+            if stamp > latest_tf_stamp:
+                latest_tf_stamp = stamp
+            return True
+        except TransformException:
+            return False
+
+    def wait_for_recovery(wall_end, sim_end):
+        """Consume only externally observed evidence; never synthesize an epoch."""
+        while (rclpy.ok() and time.monotonic() < wall_end
+               and (sim_end is None or now() < sim_end)):
+            wall = time.monotonic()
+            if recovery.phase is Phase.RESTART_PENDING and recovery_epoch > recovery_baseline_epoch:
+                recovery.observe_restart_epoch(wall, recovery_token, epoch=recovery_epoch)
+            sample_recovery_tf()
+            if recovery.phase is Phase.LOCALIZE:
+                recovery.observe_localization(
+                    wall, recovery_token, epoch=recovery_epoch,
+                    odom_stamp_ns=latest_odom_stamp, tf_stamp_ns=latest_tf_stamp,
+                    map_tf_available=latest_tf_stamp >= 0)
+            if recovery.phase is Phase.TRANSFER_PENDING:
+                recovery.ready_for_replan(wall, recovery_token, supervisor_state=state)
+            if recovery.phase is Phase.REPLAN_PENDING:
+                return True
+            if recovery.phase is Phase.FAILED:
+                return False
+            rclpy.spin_once(node, timeout_sec=.1)
+        return False
+
     origin = None
 
     def ready():
-        nonlocal origin
+        nonlocal origin, latest_tf_stamp
         wall = time.monotonic()
         last_readiness.update(map_ready=map_ready, action_server=client.server_is_ready(),
                               clock_ns=now(), fault_relay=start_pub.get_subscription_count(),
@@ -155,11 +220,15 @@ def main():
         # Neither transform may be supplied by simulator truth.
         for frame, key in (("odom", "odom_tf"), ("map", "tf")):
             try:
-                transform = buffer.lookup_transform(frame, "base_link", Time()).transform
+                stamped = buffer.lookup_transform(frame, "base_link", Time())
+                transform = stamped.transform
                 last_readiness[key] = True
                 last_readiness.pop(key + "_error", None)
                 if frame == "map":
                     origin = transform
+                    stamp = stamped.header.stamp.sec * 10**9 + stamped.header.stamp.nanosec
+                    if stamp > latest_tf_stamp:
+                        latest_tf_stamp = stamp
             except TransformException as exc:
                 last_readiness[key + "_error"] = str(exc)
         inputs_ready = _startup_inputs_ready(last_readiness)
@@ -249,23 +318,53 @@ def main():
                     active = None
                     entry["status"] = "rejected"
                     break
+                if recovery is not None and recovery.phase is Phase.REPLAN_PENDING:
+                    if not recovery.acknowledge_replan(time.monotonic(), recovery_token,
+                                                      goal=recovery_goal_id):
+                        result["error"] = recovery.reason or "replan acknowledgement rejected"
+                        mission_aborted = True
+                        active = None
+                        break
                 done = active.get_result_async()
                 while (rclpy.ok() and not done.done() and time.monotonic() < wall_end
                        and now() < sim_end):
                     reason = _goal_interlock_reason(state)
                     if reason is not None:
+                        if recovery is not None:
+                            recovery_goal_id = f"goal-{index}-attempt-{len(record['attempts'])}"
+                            recovery_baseline_epoch = recovery_epoch
+                            recovery_token = recovery.begin(
+                                time.monotonic(), recovery_goal_id,
+                                epoch=recovery_epoch, odom_stamp_ns=latest_odom_stamp,
+                                tf_stamp_ns=latest_tf_stamp)
                         cancel = active.cancel_goal_async()
-                        spin_until(cancel.done, time.monotonic()+10)
+                        cancelled = spin_until(cancel.done, time.monotonic()+10)
+                        if recovery is not None and recovery_token is not None:
+                            recovery.confirm_cancel(time.monotonic(), recovery_token,
+                                                    cancelled=cancelled,
+                                                    supervisor_state=state)
+                            recovery.confirm_cancel(time.monotonic(), recovery_token,
+                                                    cancelled=cancelled,
+                                                    supervisor_state=state)
                         entry.update(status="cancelled_by_supervisor", supervisor_state=state,
                                      interlock_reason=reason, end_ns=now())
                         result.update(recovery_required=True, recovery_reason=reason,
                                       recovery_supervisor_state=state, error=reason)
                         active = None
-                        mission_aborted = True
+                        if recovery is None or recovery_token is None or not wait_for_recovery(wall_end, sim_end):
+                            result["error"] = (recovery.reason if recovery is not None and recovery.reason
+                                               else reason)
+                            mission_aborted = True
+                        else:
+                            result["recovery_attempts"].append({
+                                "goal_id": recovery_goal_id, "epoch": recovery_epoch,
+                                "phase": recovery.phase.name})
                         break
                     rclpy.spin_once(node, timeout_sec=.1)
                 if mission_aborted:
                     break
+                if recovery is not None and recovery.phase is Phase.REPLAN_PENDING:
+                    continue
                 if not done.done():
                     cancel = active.cancel_goal_async()
                     spin_until(cancel.done, time.monotonic()+10)

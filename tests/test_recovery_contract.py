@@ -2,10 +2,47 @@ import math
 import unittest
 from scripts.replay_continuous_vio_handoff import replay
 from shield_vio.ros2.recovery_contract import EpochTransfer, Phase, RecoveryContract, compose, distance, inverse
+from shield_vio.ros2.mission_recovery import MissionRecoveryCoordinator
 from test_moving_vio_handoff import fixture
 
 
 class ContractTests(unittest.TestCase):
+    def test_runtime_coordinator_requires_ordered_live_evidence(self):
+        r = MissionRecoveryCoordinator(dwell_s=2.)
+        token = r.begin(0., "goal-a", epoch=4, odom_stamp_ns=100, tf_stamp_ns=110)
+        self.assertFalse(r.motion_allowed)
+        self.assertFalse(r.confirm_cancel(1., token, cancelled=False,
+                                          supervisor_state="INDEPENDENT_STOP"))
+        self.assertTrue(r.confirm_cancel(2., token, cancelled=True,
+                                         supervisor_state="INDEPENDENT_STOP"))
+        self.assertTrue(r.confirm_cancel(3., token, cancelled=True,
+                                         supervisor_state="INDEPENDENT_STOP"))
+        self.assertFalse(r.observe_restart_epoch(4., token, epoch=4))
+        self.assertTrue(r.observe_restart_epoch(5., token, epoch=5))
+        self.assertFalse(r.observe_localization(6., token, epoch=5, odom_stamp_ns=100,
+                                                tf_stamp_ns=111, map_tf_available=True))
+        self.assertTrue(r.observe_localization(7., token, epoch=5, odom_stamp_ns=101,
+                                               tf_stamp_ns=111, map_tf_available=True))
+        self.assertFalse(r.ready_for_replan(8., token, supervisor_state="RUN"))
+        self.assertTrue(r.ready_for_replan(10., token, supervisor_state="RUN"))
+        self.assertTrue(r.acknowledge_replan(11., token, goal="goal-a"))
+        self.assertTrue(r.motion_allowed)
+
+    def test_runtime_coordinator_rejects_wrong_epoch_and_goal(self):
+        r = MissionRecoveryCoordinator()
+        token = r.begin(0., "goal-a", epoch=1, odom_stamp_ns=10, tf_stamp_ns=10)
+        r.confirm_cancel(1., token, cancelled=True, supervisor_state="HOLD_RELOCALIZE")
+        r.confirm_cancel(2., token, cancelled=True, supervisor_state="HOLD_RELOCALIZE")
+        self.assertFalse(r.observe_restart_epoch(3., token, epoch=0))
+        r.observe_restart_epoch(4., token, epoch=2)
+        r.observe_localization(5., token, epoch=2, odom_stamp_ns=11, tf_stamp_ns=11,
+                               map_tf_available=True)
+        r.ready_for_replan(6., token, supervisor_state="RUN")
+        self.assertTrue(r.ready_for_replan(8., token, supervisor_state="RUN"))
+        self.assertFalse(r.acknowledge_replan(8., token, goal="goal-b"))
+        self.assertFalse(r.motion_allowed)
+        self.assertEqual(r.phase, Phase.FAILED)
+
     def test_transform_chain(self):
         previous=(2,3,math.pi/2); fresh=(5,6,-.3); mapped=(-2,4,1.3)
         transfer=EpochTransfer.from_estimates(1,previous,2,fresh,mapped)
