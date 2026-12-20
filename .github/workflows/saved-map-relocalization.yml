@@ -14,6 +14,10 @@ permissions:
   actions: read
 jobs:
   relocalization:
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [near, far, turned]
     runs-on: ubuntu-latest
     container: ros:jazzy-ros-base
     timeout-minutes: 30
@@ -48,11 +52,11 @@ jobs:
       - name: Real stationary relocalization at unknown displaced spawn
         run: |
           map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
-          bash scripts/run_saved_map_relocalization.sh "$map_root/clean_baseline" results/saved-map-relocalization
+          bash scripts/run_saved_map_relocalization.sh "$map_root/clean_baseline" results/saved-map-relocalization "${{ matrix.scenario }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: saved-map-relocalization-evidence
+          name: saved-map-relocalization-evidence-${{ matrix.scenario }}
           path: results/saved-map-relocalization/
           if-no-files-found: warn
           retention-days: 30
