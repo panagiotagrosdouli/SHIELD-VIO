@@ -15,6 +15,7 @@ on:
       - 'scripts/bootstrap_zupt_evidence.py'
       - 'scripts/run_moving_vio_handoff.sh'
       - 'shield_vio/ros2/sim_handoff_motion.py'
+      - 'shield_vio/ros2/live_stop_monitor.py'
       - 'shield_vio/ros2/stereo_odom_evidence.py'
       - 'scripts/evaluate_moving_vio_handoff.py'
       - 'scripts/evaluate_post_motion_replan.py'
@@ -80,6 +81,7 @@ jobs:
           /usr/bin/python3 -m unittest discover -s tests -p test_moving_zupt.py
           /usr/bin/python3 -m unittest discover -s tests -p test_bootstrap_zupt.py
           /usr/bin/python3 -m unittest discover -s tests -p test_post_motion_replan.py
+          /usr/bin/python3 -m unittest discover -s tests -p test_live_stop_monitor.py
           bash -n scripts/run_moving_vio_handoff.sh
           map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
           test "$(cat "$map_root/repository-revision.txt")" = a0785283c312fbddc0f8cb027b699b97aa332124

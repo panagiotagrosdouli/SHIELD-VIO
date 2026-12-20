@@ -122,6 +122,7 @@ done
 if ros2 node list --no-daemon | grep -Fxq /ov_msckf/run_subscribe_msckf; then exit 1; fi
 fresh_env=0
 motion_args=()
+if [[ "$replan" == --replan ]]; then motion_args+=(--verify-live-stop); fi
 if [[ "$zupt_profile" == bootstrap_only ]]; then
   fresh_env=1
   motion_args+=(--require-bootstrap-cutoff)
@@ -136,7 +137,7 @@ fresh_evidence_pid=${pids[-1]}
 /usr/bin/python3 -m shield_vio.ros2.sim_handoff_motion --graph "$src/slam/optimized_graph.csv" --trial "$out" "${motion_args[@]}"
 planner_status=0
 if [[ "$replan" == --replan ]]; then
-  if python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["status"]!="completed")' "$out/motion_receipt.json"; then
+  if python3 -c 'import json,sys; sys.exit(not (json.load(open(sys.argv[1]))["status"]=="completed" and json.load(open(sys.argv[2]))["confirmed"] is True))' "$out/motion_receipt.json" "$out/live_stop_report.json"; then
     /usr/bin/python3 -m scripts.configure_probe_planner --template "$src/nav2.yaml" --output "$out/planner.yaml"
     start planner ros2 run nav2_planner planner_server --ros-args --params-file "$out/planner.yaml"
     SHIELD_TF_PROBE=1 /usr/bin/python3 -m shield_vio.ros2.runtime_tf_planner_probe --graph "$src/slam/optimized_graph.csv" --trial "$out" --after-motion || planner_status=$?
@@ -158,7 +159,7 @@ moving_status=0
 /usr/bin/python3 -m scripts.evaluate_moving_vio_handoff --source "$src" --trial "$out" || moving_status=$?
 
 if [[ "$replan" == --replan ]]; then
-  /usr/bin/python3 -m scripts.evaluate_post_motion_replan --trial "$out"
+  /usr/bin/python3 -m scripts.evaluate_post_motion_replan --trial "$out" --require-live-stop
   exit "$((moving_status || planner_status))"
 fi
 exit "$moving_status"

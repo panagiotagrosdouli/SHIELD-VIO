@@ -24,3 +24,23 @@ applied commands, validated stereo tracking quality and publisher ownership,
 monotonic ROS and wall clocks, and an independent physical safety mechanism.
 The new diagnostic workflow reproduces these measurements from pinned artifacts,
 without enabling any motion.
+
+## Live stop observer in the bounded simulation
+
+The opt-in post-motion replan runner now keeps the same isolated command
+publisher alive after a bounded completion or interlock stop. It sends zeros
+and reads their ROS topic echoes; it also subscribes to the independent
+RTAB-Map stereo odometry and requires finite pose covariance, a fresh advancing
+clock, two seconds of consistent publisher ownership, continuous fresh
+zero-command echoes and the original two-second stereo stability criterion.
+A nonzero echo or invalid/nonmonotonic stereo observation latches rejection.
+Only completed bounded motion with an affirmative live stop report can proceed
+to the read-only Nav2 planner. The combined offline outcome additionally
+requires the corresponding stop report. A denied stop leaves all motion
+disabled and no planner is started. The original non-replan runner remains
+available. No ground truth is supplied to the live observer.
+
+This proves only estimated stationarity and transport-level zero-command
+evidence in the simulator, not motor acknowledgement or a certified physical
+stop. The provisional covariance limits and live timing must still be verified
+against the actual ROS runtime; the monitor never releases motion.

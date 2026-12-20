@@ -26,6 +26,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--graph',type=Path,required=True); p.add_argument('--trial',type=Path,required=True)
     p.add_argument('--require-bootstrap-cutoff',action='store_true')
+    p.add_argument('--verify-live-stop',action='store_true')
     a=p.parse_args(); t=a.trial
     # This node is only instantiated by the isolated headless simulation runner.
     import os
@@ -37,7 +38,9 @@ def main():
     now=scan_ns=None; clock_wall=scan_wall=0.; clear=False; started=None; frozen=None
     def clock(m):
         nonlocal now,clock_wall
-        now=m.clock.sec*10**9+m.clock.nanosec; clock_wall=time.monotonic()
+        new=m.clock.sec*10**9+m.clock.nanosec
+        if now is None or new>now: clock_wall=time.monotonic()
+        now=new
     def scan(m):
         nonlocal clear,scan_ns,scan_wall
         scan_ns=m.header.stamp.sec*10**9+m.header.stamp.nanosec; scan_wall=time.monotonic(); clear=clear_front(m)
@@ -81,6 +84,15 @@ def main():
                 if reason in ('completed','interlock_stop'):
                     break
                 time.sleep(.05)
+        if a.verify_live_stop:
+            from shield_vio.ros2.live_stop_monitor import observe_live_stop
+            stop=receipt.get('stop_ns')
+            if isinstance(stop,int):
+                stop_report=observe_live_stop(node,pub,stop,lambda:(now,clock_wall))
+            else:
+                stop_report={'confirmed':False,'motion_authorized':False,'reason':'no bounded stop event'}
+            (t/'live_stop_report.json').write_text(json.dumps(stop_report,indent=2)+'\n')
+            print(json.dumps(stop_report,indent=2),flush=True)
     finally:
         for _ in range(10):
             pub.publish(Twist()); time.sleep(.05)

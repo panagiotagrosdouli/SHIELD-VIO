@@ -30,11 +30,17 @@ def evaluate(motion, moving, planner, truth):
 
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('--trial',type=Path,required=True)
-    t=parser.parse_args().trial
+    parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('--trial',type=Path,required=True); parser.add_argument('--require-live-stop',action='store_true')
+    args=parser.parse_args(); t=args.trial
     try:
         read=lambda file:json.loads((t/file).read_text())
-        result=evaluate(read('motion_receipt.json'),read('moving_report.json'),read('tf_planner_report.json'),rows(t/'evaluation_only/truth.csv'))
+        motion=read('motion_receipt.json')
+        result=evaluate(motion,read('moving_report.json'),read('tf_planner_report.json'),rows(t/'evaluation_only/truth.csv'))
+        if args.require_live_stop:
+            stop=read('live_stop_report.json')
+            if stop.get('confirmed') is not True or stop.get('stop_ns')!=motion.get('stop_ns') or stop.get('motion_authorized') is not False:
+                result.update(passed=False,reason='missing or invalid live stop evidence')
+            result['live_stop_confirmed']=stop.get('confirmed') is True
     except (OSError,ValueError,TypeError,KeyError) as exc:
         result={'passed':False,'motion_authorized':False,'reason':str(exc)}
     (t/'post_motion_replan_report.json').write_text(json.dumps(result,indent=2)+'\n')
