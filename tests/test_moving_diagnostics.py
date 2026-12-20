@@ -13,6 +13,12 @@ class MovingDiagnostics(unittest.TestCase):
         for r in fresh: r['x']=3
         receipt['status']='interlock_stop'; result,series=diagnostics(receipt,fresh,maps,truth,cmd,'')
         self.assertEqual(result['motion_status'],'interlock_stop'); self.assertEqual(result['vio_translation_ratio'],0.); self.assertGreater(result['max_map_vio_residual_m'],.15); self.assertNotIn('passed',result)
+    def test_independent_map_truth_and_stereo(self):
+        g,m,e,maps,prior,fresh,truth,receipt,cmd=fixture()
+        for r in maps:
+            if r['timestamp_ns']>=11e9: r['x']+=.2
+        result,series=diagnostics(receipt,fresh,maps,truth,cmd,'',(10.,0.,0.),fresh)
+        self.assertAlmostEqual(result['max_map_truth_error_m'],.2); self.assertAlmostEqual(result['max_vio_truth_error_m'],0.); self.assertAlmostEqual(result['stereo_odom_displacement_m'],.4)
     def test_no_motion(self):
         result,series=diagnostics({'status':'no_authorization'},[],[],[],[],''); self.assertEqual(series,[]); self.assertEqual(result['samples'],0)
 

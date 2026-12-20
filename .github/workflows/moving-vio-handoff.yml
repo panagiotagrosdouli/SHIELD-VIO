@@ -15,6 +15,7 @@ on:
       - 'scripts/bootstrap_zupt_evidence.py'
       - 'scripts/run_moving_vio_handoff.sh'
       - 'shield_vio/ros2/sim_handoff_motion.py'
+      - 'shield_vio/ros2/stereo_odom_evidence.py'
       - 'scripts/evaluate_moving_vio_handoff.py'
       - '.github/workflows/moving-vio-handoff.yml'
   workflow_run:
@@ -34,7 +35,7 @@ jobs:
       run:
         shell: bash
     env:
-      ZUPT_PROFILE: ${{ inputs.profile || 'bootstrap_only' }}
+      ZUPT_PROFILE: ${{ inputs.profile || 'strict_disparity' }}
       OPENVINS_REVISION: 69488123ed9362dd44b6f28e7f4680abbff1442b
     steps:
       - uses: actions/checkout@v4

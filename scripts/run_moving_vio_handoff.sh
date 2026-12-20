@@ -84,6 +84,7 @@ start bridge ros2 run ros_gz_bridge parameter_bridge \
   '/shield_lab/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan' \
   '/model/shield_lab_robot/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V' \
   '/shield_lab/gz_cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist'
+start stereo_odom_evidence /usr/bin/python3 -m shield_vio.ros2.stereo_odom_evidence --output "$out/stereo_odom.csv" --duration 160
 start map_evidence /usr/bin/python3 -m shield_vio.ros2.relocalization_evidence --output "$out" --duration 160
 map_evidence_pid=${pids[-1]}
 start gazebo gz sim -v 3 -s -r --headless-rendering "$out/world.sdf"

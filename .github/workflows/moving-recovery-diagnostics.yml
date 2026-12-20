@@ -33,12 +33,20 @@ jobs:
           github-token: ${{ github.token }}
           name: moving-vio-handoff-evidence
           path: trial
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50597154343
+          github-token: ${{ github.token }}
+          name: live-vio-nav2-mission-evidence-1729
+          path: source-map
       - name: Produce relative displacement plots and evidence diagnostics
         run: |
           set -eo pipefail
           mapfile -t roots < <(find trial -name motion_receipt.json -print)
           test "${#roots[@]}" = 1
-          python -m scripts.diagnose_moving_recovery --trial "$(dirname "${roots[0]}")" --output results/motion-diagnostic
+          map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
+          test "$(cat "$map_root/repository-revision.txt")" = a0785283c312fbddc0f8cb027b699b97aa332124
+          python -m scripts.diagnose_moving_recovery --trial "$(dirname "${roots[0]}")" --source "$map_root/clean_baseline" --output results/motion-diagnostic
       - uses: actions/upload-artifact@v4
         if: always()
         with:
