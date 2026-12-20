@@ -23,7 +23,7 @@ does not overwrite a failed original moving verdict; actuator control
 is never re-enabled. It also does not yet establish a continuous
 map/odom transform handoff or safe autonomous navigation after restart.
 
-This new runtime path has not yet been verified in Gazebo. Its unit
+The runtime path passed the actual Gazebo trial described below. Its unit
 tests exercise the scoring gate and fail closed on missing process
 receipts, old poses, absent loop events and motion after stop.
 
@@ -40,4 +40,11 @@ is retained exactly; only the proposed map-from-odom transform changes.
 
 The transfer candidate uses no truth and is never published. It is an
 offline prerequisite, not a simulator motion authorization or a completed
-Nav2 replan. The real process-replacement evidence is still required.
+Nav2 replan. The real process-replacement and candidate-transfer evidence are documented below.
+
+## Verified simulator evidence (2026-12-20)
+
+- [Stationary reacquisition run 50666915824](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/50666915824): the initial bounded motion stopped on the existing 0.15 m fixed-transform disagreement limit (observed 0.171 m); it did not complete. After confirmed stop, the replacement RTAB-Map process produced one new known-map visual loop and six associated poses, maximum map position error 0.368 m and yaw error 3.938 degrees. Independent truth measured a maximum displacement of 0.002147 m during the reacquisition trial. The stationary diagnostic passed.
+- [Offline transfer candidate run 50668368796](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/50668368796): 54 supporting pose pairs, maximum residual 0.03205 m and 0.489 degrees. The proposed map-from-odom changed by 0.616 m and 5.520 degrees, while odom-from-VIO was unchanged. No truth was used by the transfer gate.
+
+Neither run published the candidate to an active navigation transform, authorized new motion, or completed the original mission. The next runtime gate must verify TF ownership and actual replanning after the candidate transfer before any further closed-loop motion test.
