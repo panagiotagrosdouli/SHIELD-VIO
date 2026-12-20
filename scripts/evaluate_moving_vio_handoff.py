@@ -1,0 +1,110 @@
+"""Score a simulator-only moving handoff, with a fixed, estimated-only transform."""
+import argparse
+import json
+from pathlib import Path
+from scripts.evaluate_saved_map_relocalization import nearest, planar, rows
+from scripts.evaluate_saved_map_vio_handoff import alignment, apply, error, evaluate_handoff
+
+
+def stamp(row):
+    return int(row['timestamp_ns'])
+
+
+def gate(graph, events, maps, prior, fresh):
+    """Causal gate. No simulator truth or command data accepted by this function."""
+    known={int(r['node_id']) for r in graph if int(r['node_id'])>0}
+    for seq in (prior,fresh):
+        if len(seq)<20 or stamp(seq[-1])-stamp(seq[0])<10**9:
+            return None
+        if any(stamp(b)<=stamp(a) for a,b in zip(seq,seq[1:])) or any(r['frame_id']!='global' for r in seq):
+            return None
+    if stamp(prior[-1])>=stamp(fresh[0]):
+        return None
+    if not any(stamp(e)<stamp(fresh[0]) and int(e['loop_closure_id']) in known
+               and int(e['ref_id'])!=int(e['loop_closure_id']) for e in events):
+        return None
+    matches=[]
+    for m in maps:
+        if stamp(m)<stamp(fresh[0]) or stamp(m)>stamp(fresh[-1])-100_000_000 or m['frame_id']!='map':
+            continue
+        v=nearest(fresh,stamp(m))
+        if v is not None:
+            matches.append((stamp(m),planar(m),planar(v)))
+    if not matches:
+        return None
+    t,m,v=matches[0]
+    tf=alignment(v,m)
+    checks=[(s,*error(apply(tf,p),q)) for s,q,p in matches if s>=t+10**9]
+    support=sorted({x[0] for x in checks})
+    if len(support)<3 or support[-1]-support[0]<10**9 or any(x[1]>.15 or x[2]>10 for x in checks):
+        return None
+    return {'anchor_ns':t,'map_from_vio':list(tf),'last_pair_ns':support[-1],'support':len(support)}
+
+
+def evaluate_moving(graph,mapping_truth,events,maps,prior,fresh,truth,receipt,commands):
+    out={'passed':False,'confirmatory':False,'truth_evaluation_only':True,'motion_authorized_for_deployment':False}
+    if receipt.get('status')!='completed' or not receipt.get('start_ns') or not receipt.get('stop_ns'):
+        return out | {'reason':'bounded simulator motion did not complete'}
+    start,end=receipt['start_ns'],receipt['stop_ns']
+    if not 4.9e9<=end-start<=5.5e9:
+        return out | {'reason':'unexpected motion duration'}
+    nonzero=[r for r in commands if float(r['linear_x'])!=0]
+    times=[stamp(r) for r in nonzero]
+    if (not times or times[0]!=start or times[-1]<end-500_000_000 or times[-1]>=end
+            or any(b<a or b-a>500_000_000 for a,b in zip(times,times[1:]))
+            or any(float(r['linear_x'])!=.08 or r['reason']!='bounded_motion' for r in nonzero)
+            or not any(r['reason']=='completed' and stamp(r)==end and float(r['linear_x'])==0 for r in commands)):
+        return out | {'reason':'missing or inconsistent bounded command evidence'}
+    prefix=lambda seq:[r for r in seq if stamp(r)<start]
+    pre=gate(graph,prefix(events),prefix(maps),prior,prefix(fresh))
+    if pre is None or pre['anchor_ns']!=receipt['anchor_ns'] or len(receipt['map_from_vio'])!=3 or any(abs(a-b)>1e-8 for a,b in zip(pre['map_from_vio'],receipt['map_from_vio'])):
+        return out | {'reason':'no reproducible causal pre-motion transform'}
+    # Use original stationary scoring on the stationary prefix, not the moving phase.
+    stationary=evaluate_handoff(graph,mapping_truth,prefix(events),prefix(maps),prior,prefix(fresh),prefix(truth))
+    out['stationary_prefix']=stationary
+    if not stationary['passed']:
+        return out | {'reason':'stationary prefix failed independent evaluation'}
+    anchor=min((r for r in graph if r['timestamp_ns']),key=stamp)
+    ref=nearest(mapping_truth,stamp(anchor))
+    begin=nearest(truth,start); finish=nearest(truth,end)
+    if ref is None or begin is None or finish is None:
+        return out | {'reason':'truth coverage missing'}
+    world_from_map=alignment(planar(anchor),planar(ref,truth=True))
+    displacement=error(planar(begin,truth=True),planar(finish,truth=True))[0]
+    out['truth_displacement_m']=displacement
+    checks=[]
+    for m in maps:
+        t=stamp(m)
+        if not start<=t<=end+10**9 or m['frame_id']!='map':
+            continue
+        v=nearest(fresh,t); gt=nearest(truth,t)
+        if v is not None and gt is not None:
+            aligned=apply(pre['map_from_vio'],planar(v))
+            checks.append((t,*error(aligned,planar(m)),*error(apply(world_from_map,aligned),planar(gt,truth=True))))
+    ts=sorted({c[0] for c in checks})
+    out['moving_pairs']=len(ts)
+    if checks:
+        out.update(max_map_disagreement_m=max(c[1] for c in checks),max_map_yaw_disagreement_deg=max(c[2] for c in checks),max_truth_error_m=max(c[3] for c in checks),max_truth_yaw_error_deg=max(c[4] for c in checks))
+    out['passed']=(.25<=displacement<=.55 and len(ts)>=4 and ts[-1]-ts[0]>=3e9 and ts[0]-start<=1.5e9 and ts[-1]>=end-1.5e9 and all(c[1]<=.15 and c[2]<=10 and c[3]<=.5 and c[4]<=20 for c in checks))
+    if not out['passed']:
+        out['reason']='insufficient motion, coverage or fixed-transform agreement'
+    return out
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--source',type=Path,required=True); p.add_argument('--trial',type=Path,required=True)
+    a=p.parse_args(); s,t=a.source,a.trial
+    try:
+        r=json.loads((t/'epoch_processes.json').read_text())
+        if r['prior_pid']==r['fresh_pid'] or not r['prior_group_stopped'] or r['motion_authorized']:
+            raise ValueError('invalid process isolation')
+        report=evaluate_moving(rows(s/'slam/optimized_graph.csv'),rows(s/'evaluation_only/truth.csv'),rows(t/'events.csv'),rows(t/'poses.csv'),rows(t/'prior_vio.csv'),rows(t/'fresh_vio.csv'),rows(t/'evaluation_only/truth.csv'),json.loads((t/'motion_receipt.json').read_text()),rows(t/'motion_commands.csv'))
+    except (OSError,ValueError,KeyError,TypeError) as exc:
+        report={'passed':False,'reason':str(exc)}
+    (t/'moving_report.json').write_text(json.dumps(report,indent=2)+'\n'); print(json.dumps(report,indent=2))
+    raise SystemExit(0 if report['passed'] else 1)
+
+
+if __name__=='__main__':
+    main()

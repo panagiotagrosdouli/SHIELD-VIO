@@ -1,0 +1,79 @@
+name: Real Gazebo moving OpenVINS handoff pilot
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['Real Gazebo fresh OpenVINS epoch handoff']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  handoff:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      OPENVINS_REVISION: 69488123ed9362dd44b6f28e7f4680abbff1442b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install runtime and build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git procps python3-rosdep python3-colcon-common-extensions python3-pytest python3-pil python3-opencv python3-numpy python3-yaml ros-jazzy-rtabmap-ros ros-jazzy-nav2-bringup ros-jazzy-navigation2 ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge libegl-mesa0 libgl1-mesa-dri
+      - name: Build exact upstream OpenVINS ROS 2 revision
+        run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          ws=/tmp/openvins_ws
+          mkdir -p "$ws/src"
+          git init "$ws/src/open_vins"
+          git -C "$ws/src/open_vins" remote add origin https://github.com/rpng/open_vins.git
+          git -C "$ws/src/open_vins" fetch --depth 1 origin "$OPENVINS_REVISION"
+          git -C "$ws/src/open_vins" checkout --detach FETCH_HEAD
+          test "$(git -C "$ws/src/open_vins" rev-parse HEAD)" = "$OPENVINS_REVISION"
+          python3 scripts/patch_openvins_jazzy.py "$ws/src/open_vins"
+          rosdep update
+          rosdep install --from-paths "$ws/src" --ignore-src --rosdistro jazzy -y
+          export CMAKE_BUILD_PARALLEL_LEVEL=2
+          cd "$ws"
+          colcon build --packages-up-to ov_msckf --parallel-workers 2 --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          source install/setup.bash
+          ros2 pkg executables ov_msckf | grep run_subscribe_msckf
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50597154343
+          github-token: ${{ github.token }}
+          name: live-vio-nav2-mission-evidence-1729
+          path: source-map
+      - name: Verify source provenance and unit tests
+        run: |
+          /usr/bin/python3 -m unittest discover -s tests -p test_moving_vio_handoff.py
+          /usr/bin/python3 -m unittest discover -s tests -p test_saved_map_relocalization.py
+          bash -n scripts/run_moving_vio_handoff.sh
+          map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
+          test "$(cat "$map_root/repository-revision.txt")" = a0785283c312fbddc0f8cb027b699b97aa332124
+          python3 - "$map_root/comparison.json" <<'PY'
+          import json,sys
+          c=json.load(open(sys.argv[1]))["cases"]["clean_baseline"]
+          assert c["mission_complete"] and c["database_audit"]["database_integrity_ok"]
+          PY
+      - name: Bounded Gazebo motion after actual OpenVINS restart
+        run: |
+          map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
+          bash scripts/run_moving_vio_handoff.sh "$map_root/clean_baseline" results/moving-vio-handoff /tmp/openvins_ws
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: moving-vio-handoff-evidence
+          path: |
+            results/moving-vio-handoff/
+            /tmp/openvins_ws/log/
+          if-no-files-found: warn
+          retention-days: 30
