@@ -122,8 +122,9 @@ start bridge ros2 run ros_gz_bridge parameter_bridge \
   '/model/crossing_obstacle/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V' \
   '/shield_lab/gz_cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist' \
   '/shield_lab/obstacle_target@std_msgs/msg/Float64]gz.msgs.Double'
+# Start the manager but defer lifecycle transitions until genuine VIO/SLAM inputs exist.
 start nav2 ros2 launch nav2_bringup navigation_launch.py use_sim_time:=true \
-  params_file:="$out/nav2.yaml" autostart:=true use_composition:=False
+  params_file:="$out/nav2.yaml" autostart:=false use_composition:=False
 nav2=${pids[-1]}
 sleep 6
 if [[ "$interactive" == true ]]; then
@@ -132,7 +133,7 @@ if [[ "$interactive" == true ]]; then
   start visualization /usr/bin/python3 -m shield_vio.ros2.mission_visualization --world "$out/world.sdf"
   start rviz ros2 run rviz2 rviz2 -d "$PWD/assets/simulation/live_mission.rviz" --ros-args -p use_sim_time:=true
   start panel /usr/bin/python3 -m shield_vio.ros2.mission_panel --condition "$condition" --mode "$mode" --frontend "$frontend" --scene "$scene" --fault-profile "$fault_profile" --obstacle "$obstacle"
-  start mission /usr/bin/python3 -m shield_vio.ros2.mission_nav2 --interactive --scene "$scene" --output "$out/mission.json"
+  start mission /usr/bin/python3 -m shield_vio.ros2.mission_nav2 --manage-startup --interactive --scene "$scene" --output "$out/mission.json"
   mission=${pids[-1]}
   # Closing either GUI or readiness process ends the interactive session.
   while true; do
@@ -148,7 +149,7 @@ fi
 start gazebo gz sim -v 3 -s -r --headless-rendering "$out/world.sdf"
 gazebo=${pids[-1]}
 status=0
-mission_args=(--scene "$scene")
+mission_args=(--manage-startup --scene "$scene")
 if [[ "$smoke" == true ]]; then mission_args+=(--smoke); fi
 /usr/bin/python3 -m shield_vio.ros2.mission_nav2 "${mission_args[@]}" --output "$out/mission.json" 2>&1 | tee "$out/mission.log" || status=$?
 stop "$nav2"
