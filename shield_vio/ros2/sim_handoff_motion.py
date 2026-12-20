@@ -48,23 +48,24 @@ def main():
             log=csv.writer(f); log.writerow(['timestamp_ns','linear_x','reason']); f.flush()
             while rclpy.ok() and time.monotonic()<deadline:
                 rclpy.spin_once(node,timeout_sec=.05)
-                wall=time.monotonic(); result=None
+                wall=time.monotonic(); result=None; diagnostic={}
                 try:
                     fresh=rows(t/'fresh_vio.csv'); maps=rows(t/'poses.csv'); events=rows(t/'events.csv')
                     if now is not None:
                         # Ignore data newer than latest received clock; reproduce exact causal cutoff.
                         fresh=[r for r in fresh if stamp(r)<now]; maps=[r for r in maps if stamp(r)<now]; events=[r for r in events if stamp(r)<now]
                     result=gate(graph,events,maps,prior,fresh)
+                    diagnostic={'gate_passed':result is not None,'last_vio_ns':stamp(fresh[-1]) if fresh else None,'last_map_ns':stamp(maps[-1]) if maps else None,'last_pair_ns':result['last_pair_ns'] if result else None}
                     valid=(result is not None and now is not None and 0<=now-result['last_pair_ns']<=2_000_000_000 and 0<=now-stamp(fresh[-1])<=500_000_000)
-                except (OSError,ValueError,KeyError,TypeError):
-                    valid=False
+                except (OSError,ValueError,KeyError,TypeError) as exc:
+                    valid=False; diagnostic={'read_error':str(exc)}
                 safe=(valid and clear and scan_ns is not None and 0<=now-scan_ns<=500_000_000 and wall-clock_wall<.5 and wall-scan_wall<.5)
                 cmd=Twist(); reason='waiting'
                 if started is not None:
-                    if now is not None and now-started>=5_000_000_000:
+                    if not safe or result['anchor_ns']!=frozen['anchor_ns'] or result['map_from_vio']!=frozen['map_from_vio'] or now<started:
+                        receipt.update(status='interlock_stop',stop_ns=now,interlock={**diagnostic,'scan_clear':clear,'scan_ns':scan_ns,'clock_wall_age_s':wall-clock_wall,'scan_wall_age_s':wall-scan_wall,'estimate_valid':valid}); reason='interlock_stop'
+                    elif now-started>=5_000_000_000:
                         receipt.update(status='completed',stop_ns=now); reason='completed'
-                    elif not safe or result['anchor_ns']!=frozen['anchor_ns'] or result['map_from_vio']!=frozen['map_from_vio'] or now<started:
-                        receipt.update(status='interlock_stop',stop_ns=now); reason='interlock_stop'
                     else:
                         cmd.linear.x=.08; reason='bounded_motion'
                 elif safe and pub.get_subscription_count()>0:

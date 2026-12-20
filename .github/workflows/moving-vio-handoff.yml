@@ -1,6 +1,14 @@
 name: Real Gazebo moving OpenVINS handoff pilot
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/configure_moving_zupt.py'
+      - 'scripts/run_moving_vio_handoff.sh'
+      - 'shield_vio/ros2/sim_handoff_motion.py'
+      - 'scripts/evaluate_moving_vio_handoff.py'
+      - '.github/workflows/moving-vio-handoff.yml'
   workflow_run:
     workflows: ['Real Gazebo fresh OpenVINS epoch handoff']
     types: [completed]
@@ -10,7 +18,7 @@ permissions:
   actions: read
 jobs:
   handoff:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     container: ros:jazzy-ros-base
     timeout-minutes: 45
@@ -56,6 +64,7 @@ jobs:
         run: |
           /usr/bin/python3 -m unittest discover -s tests -p test_moving_vio_handoff.py
           /usr/bin/python3 -m unittest discover -s tests -p test_saved_map_relocalization.py
+          /usr/bin/python3 -m unittest discover -s tests -p test_moving_zupt.py
           bash -n scripts/run_moving_vio_handoff.sh
           map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
           test "$(cat "$map_root/repository-revision.txt")" = a0785283c312fbddc0f8cb027b699b97aa332124
@@ -67,7 +76,7 @@ jobs:
       - name: Bounded Gazebo motion after actual OpenVINS restart
         run: |
           map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
-          bash scripts/run_moving_vio_handoff.sh "$map_root/clean_baseline" results/moving-vio-handoff /tmp/openvins_ws
+          bash scripts/run_moving_vio_handoff.sh "$map_root/clean_baseline" results/moving-vio-handoff /tmp/openvins_ws strict_disparity
       - uses: actions/upload-artifact@v4
         if: always()
         with:

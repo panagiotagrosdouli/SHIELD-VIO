@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Simulator-only bounded motion after fresh-VIO handoff; no Nav2 or TF handoff.
 set -eo pipefail
-[[ $# == 3 ]] || { echo "usage: $0 SOURCE_CLEAN_ARM OUTPUT OPENVINS_WS"; exit 2; }
+[[ $# == 3 || $# == 4 ]] || { echo "usage: $0 SOURCE_CLEAN_ARM OUTPUT OPENVINS_WS [original|strict_disparity]"; exit 2; }
+zupt_profile=${4:-original}
+[[ "$zupt_profile" == original || "$zupt_profile" == strict_disparity ]]
 scenario=near
 ws="$(realpath "$3")"
 src="$(realpath "$1")"
@@ -43,6 +45,7 @@ receipt={"source_map_sha256":hashlib.sha256((src/"map.db").read_bytes()).hexdige
 PY
 /usr/bin/python3 -m scripts.configure_live_openvins --world "$out/world.sdf" \
   --template "$ws/src/open_vins/config/euroc_mav" --output "$out/openvins"
+/usr/bin/python3 -m scripts.configure_moving_zupt --config "$out/openvins/config/estimator_config.yaml" --profile "$zupt_profile"
 git -C "$ws/src/open_vins" rev-parse HEAD > "$out/openvins_revision.txt"
 git -C "$ws/src/open_vins" diff HEAD > "$out/openvins_runtime.patch"
 pids=()
@@ -113,7 +116,7 @@ for _ in $(seq 1 20); do
 done
 if ros2 node list --no-daemon | grep -Fxq /ov_msckf/run_subscribe_msckf; then exit 1; fi
 start fresh_openvins ros2 launch "$PWD/shield_vio/ros2/live_openvins.launch.py" \
-  config:="$out/openvins/config/estimator_config.yaml"
+  config:="$out/openvins/config/fresh_estimator_config.yaml"
 fresh_pid=${pids[-1]}
 printf '{"prior_pid":%s,"fresh_pid":%s,"prior_group_stopped":true,"motion_authorized":false}\n' \
   "$prior_pid" "$fresh_pid" > "$out/epoch_processes.json"

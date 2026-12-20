@@ -44,7 +44,22 @@ def gate(graph, events, maps, prior, fresh):
 def evaluate_moving(graph,mapping_truth,events,maps,prior,fresh,truth,receipt,commands):
     out={'passed':False,'confirmatory':False,'truth_evaluation_only':True,'motion_authorized_for_deployment':False}
     if receipt.get('status')!='completed' or not receipt.get('start_ns') or not receipt.get('stop_ns'):
-        return out | {'reason':'bounded simulator motion did not complete'}
+        out.update(reason='bounded simulator motion did not complete',motion_status=receipt.get('status'),interlock=receipt.get('interlock'))
+        start,end=receipt.get('start_ns'),receipt.get('stop_ns')
+        if start is not None and end is not None and end>=start:
+            out['motion_duration_s']=(end-start)/1e9
+            a,b=nearest(truth,start),nearest(truth,end)
+            if a is not None and b is not None: out['aborted_truth_displacement_m']=error(planar(a,truth=True),planar(b,truth=True))[0]
+            tf=receipt.get('map_from_vio')
+            if tf is not None and len(tf)==3:
+                checks=[]
+                for m in maps:
+                    t=stamp(m)
+                    if start<=t<=end and m['frame_id']=='map':
+                        v=nearest(fresh,t)
+                        if v is not None: checks.append(error(apply(tf,planar(v)),planar(m)))
+                if checks: out.update(aborted_map_pairs=len(checks),aborted_max_map_disagreement_m=max(x[0] for x in checks),aborted_max_map_yaw_disagreement_deg=max(x[1] for x in checks))
+        return out
     start,end=receipt['start_ns'],receipt['stop_ns']
     if not 4.9e9<=end-start<=5.5e9:
         return out | {'reason':'unexpected motion duration'}
