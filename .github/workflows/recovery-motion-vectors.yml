@@ -1,0 +1,49 @@
+name: Archived Gazebo recovery motion vector benchmark
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/evaluate_recovery_motion_vectors.py
+      - tests/test_recovery_motion_vectors.py
+      - .github/workflows/recovery-motion-vectors.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  vectors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {case: strict, run: '50627550483'}
+          - {case: bootstrap, run: '50628567567'}
+          - {case: post-motion, run: '50632677562'}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p test_recovery_motion_vectors.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: moving-vio-handoff-evidence
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: trial
+      - name: Evaluate synchronized relative motion
+        run: |
+          set -euo pipefail
+          mapfile -t roots < <(find trial -name motion_receipt.json -print)
+          test "${#roots[@]}" = 1
+          python -m scripts.evaluate_recovery_motion_vectors --trial "$(dirname "${roots[0]}")" --output results/vectors
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-vectors-${{ matrix.case }}
+          path: results/vectors/
+          if-no-files-found: error
+          retention-days: 30
