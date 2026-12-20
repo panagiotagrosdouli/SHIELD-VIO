@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Simulator-only bounded motion; optional read-only live Nav2 planning after stop.
 set -eo pipefail
-[[ $# == 3 || $# == 4 || $# == 5 ]] || { echo "usage: $0 SOURCE_CLEAN_ARM OUTPUT OPENVINS_WS [original|strict_disparity|bootstrap_only] [--replan]"; exit 2; }
+[[ $# == 3 || $# == 4 || $# == 5 ]] || { echo "usage: $0 SOURCE_CLEAN_ARM OUTPUT OPENVINS_WS [original|strict_disparity|bootstrap_only] [--replan|--relocalize]"; exit 2; }
 zupt_profile=${4:-original}
 [[ "$zupt_profile" == original || "$zupt_profile" == strict_disparity || "$zupt_profile" == bootstrap_only ]]
 replan="${5:-}"
-[[ -z "$replan" || "$replan" == --replan ]]
+[[ -z "$replan" || "$replan" == --replan || "$replan" == --relocalize ]]
 map_duration=160; fresh_duration=90
 if [[ "$replan" == --replan ]]; then map_duration=340; fresh_duration=280; fi
+if [[ "$replan" == --relocalize ]]; then map_duration=250; fresh_duration=180; fi
 scenario=near
 ws="$(realpath "$3")"
 src="$(realpath "$1")"
@@ -75,6 +76,7 @@ trap 'exit 143' TERM
 start slam ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" mode:=localization \
   database:="$out/localization.db" use_sim_time:=true navigation_grid:=true \
   approx_sync:=true sensor_qos:=1
+slam_pid=${pids[-1]}
 start stereo /usr/bin/python3 -m shield_vio.ros2.gazebo_stereo_bridge --world "$out/world.sdf" --imu-origin
 start relay /usr/bin/python3 -m shield_vio.ros2.mission_fault_relay --condition clean --output "$out/relay.csv"
 start truth /usr/bin/python3 -m shield_vio.ros2.mission_truth --output "$out/evaluation_only/truth.csv"
@@ -89,6 +91,7 @@ start bridge ros2 run ros_gz_bridge parameter_bridge \
   '/model/shield_lab_robot/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V' \
   '/shield_lab/gz_cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist'
 start stereo_odom_evidence /usr/bin/python3 -m shield_vio.ros2.stereo_odom_evidence --output "$out/stereo_odom.csv" --duration "$map_duration"
+stereo_evidence_pid=${pids[-1]}
 start map_evidence /usr/bin/python3 -m shield_vio.ros2.relocalization_evidence --output "$out" --duration "$map_duration"
 map_evidence_pid=${pids[-1]}
 start gazebo gz sim -v 3 -s -r --headless-rendering "$out/world.sdf"
@@ -122,7 +125,7 @@ done
 if ros2 node list --no-daemon | grep -Fxq /ov_msckf/run_subscribe_msckf; then exit 1; fi
 fresh_env=0
 motion_args=()
-if [[ "$replan" == --replan ]]; then motion_args+=(--verify-live-stop); fi
+if [[ -n "$replan" ]]; then motion_args+=(--verify-live-stop); fi
 if [[ "$zupt_profile" == bootstrap_only ]]; then
   fresh_env=1
   motion_args+=(--require-bootstrap-cutoff)
@@ -145,8 +148,47 @@ if [[ "$replan" == --replan ]]; then
     planner_status=1
   fi
 fi
+if [[ "$replan" == --relocalize ]]; then
+  # The motion process has exited; no new actuator publisher is started.
+  # Freeze original map/stereo evidence before restarting the SLAM group.
+  python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); s=json.load(open(sys.argv[2])); assert s["confirmed"] is True and s["stop_ns"]==m["stop_ns"] and s["motion_authorized"] is False' "$out/motion_receipt.json" "$out/live_stop_report.json"
+  stop_group() {
+    local pid="$1"
+    kill -INT -- "-$pid" 2>/dev/null || true
+    sleep 2
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    sleep 1
+    kill -KILL -- "-$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    if ps -eo pgid=,stat= | awk -v g="$pid" '$1==g && $2 !~ /^Z/ {found=1} END{exit !found}'; then
+      echo "Old process group still alive: $pid"; return 1
+    fi
+  }
+  stop_group "$map_evidence_pid"
+  stop_group "$stereo_evidence_pid"
+  stop_group "$slam_pid"
+  for _ in $(seq 1 20); do
+    if ! ros2 node list --no-daemon | grep -Eq '^/shield_slam/(rtabmap|stereo_odometry)$'; then break; fi
+    sleep .5
+  done
+  if ros2 node list --no-daemon | grep -Eq '^/shield_slam/(rtabmap|stereo_odometry)$'; then exit 1; fi
+  mkdir "$out/reacquired"
+  cp "$src/map.db" "$out/reacquired/localization.db"
+  map_sha="$(sha256sum "$src/map.db" | cut -d' ' -f1)"
+  test "$(sha256sum "$out/reacquired/localization.db" | cut -d' ' -f1)" = "$map_sha"
+  # A separate observer captures only the new epoch, never the original pose stream.
+  start new_map_evidence /usr/bin/python3 -m shield_vio.ros2.relocalization_evidence --output "$out/reacquired" --duration 70
+  new_evidence_pid=${pids[-1]}
+  start new_slam ros2 launch "$PWD/shield_vio/ros2/stereo_slam.launch.py" mode:=localization \
+    database:="$out/reacquired/localization.db" use_sim_time:=true navigation_grid:=true \
+    approx_sync:=true sensor_qos:=1
+  new_slam_pid=${pids[-1]}
+  printf '{"prior_pid":%s,"fresh_pid":%s,"prior_group_stopped":true,"motion_authorized":false,"fresh_source_copy":true,"source_map_sha256":"%s"}\n' \
+    "$slam_pid" "$new_slam_pid" "$map_sha" > "$out/reacquired/process_receipt.json"
+  wait "$new_evidence_pid"
+fi
 wait "$fresh_evidence_pid"
-wait "$map_evidence_pid"
+if [[ "$replan" != --relocalize ]]; then wait "$map_evidence_pid"; fi
 cleanup
 trap - EXIT
 python3 - "$src" "$out" <<'PY'
@@ -158,8 +200,14 @@ PY
 moving_status=0
 /usr/bin/python3 -m scripts.evaluate_moving_vio_handoff --source "$src" --trial "$out" || moving_status=$?
 
+if [[ "$replan" == --relocalize ]]; then
+  /usr/bin/python3 -m scripts.evaluate_stationary_map_reacquisition --source "$src" --trial "$out"
+  # The reacquisition diagnostic is independent of the original motion verdict.
+  exit 0
+fi
 if [[ "$replan" == --replan ]]; then
   /usr/bin/python3 -m scripts.evaluate_post_motion_replan --trial "$out" --require-live-stop
   exit "$((moving_status || planner_status))"
 fi
 exit "$moving_status"
+
