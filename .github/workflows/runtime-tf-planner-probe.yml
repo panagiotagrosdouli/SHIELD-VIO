@@ -6,6 +6,9 @@ on:
     paths:
       - 'shield_vio/ros2/runtime_tf_planner_probe.py'
       - 'scripts/configure_probe_planner.py'
+      - 'scripts/configure_probe_controller.py'
+      - 'shield_vio/ros2/controller_probe.py'
+      - 'tests/test_controller_probe.py'
       - 'scripts/run_runtime_tf_planner_probe.sh'
       - 'scripts/summarize_runtime_planner_probes.py'
       - 'tests/test_runtime_planner_summary.py'
@@ -66,6 +69,7 @@ jobs:
           /usr/bin/python3 -m unittest discover -s tests -p test_runtime_tf_planner_probe.py
           /usr/bin/python3 -m unittest discover -s tests -p test_saved_map_relocalization.py
           /usr/bin/python3 -m unittest discover -s tests -p test_runtime_planner_summary.py
+          /usr/bin/python3 -m unittest discover -s tests -p test_controller_probe.py
           bash -n scripts/run_runtime_tf_planner_probe.sh
           map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
           test "$(cat "$map_root/repository-revision.txt")" = a0785283c312fbddc0f8cb027b699b97aa332124
@@ -82,7 +86,9 @@ jobs:
           mkdir -p "$root"
           for scenario in near far turned; do
             status=0
-            bash scripts/run_runtime_tf_planner_probe.sh "$map_root/clean_baseline" "$root/$scenario" /tmp/openvins_ws "$scenario" || status=$?
+            args=()
+            if [[ "$scenario" == near ]]; then args+=(--controller-probe); fi
+            bash scripts/run_runtime_tf_planner_probe.sh "$map_root/clean_baseline" "$root/$scenario" /tmp/openvins_ws "$scenario" "${args[@]}" || status=$?
             mkdir -p "$root/$scenario"
             printf '%s\n' "$status" > "$root/$scenario/runner_exit.txt"
           done

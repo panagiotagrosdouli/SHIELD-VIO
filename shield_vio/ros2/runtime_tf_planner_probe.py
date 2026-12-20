@@ -85,7 +85,9 @@ def main():
     from rclpy.time import Time
     p=argparse.ArgumentParser(description=__doc__); p.add_argument('--graph',type=Path,required=True); p.add_argument('--trial',type=Path,required=True)
     p.add_argument('--after-motion',action='store_true')
+    p.add_argument('--controller-probe',action='store_true')
     a=p.parse_args(); t=a.trial
+    if a.controller_probe and a.after_motion: raise SystemExit('controller probe requires no actuator bridge')
     if os.environ.get('ROS_DOMAIN_ID')!=('90' if a.after_motion else '91') or os.environ.get('SHIELD_TF_PROBE')!='1': raise SystemExit('isolated simulator only')
     if a.after_motion and os.environ.get('SHIELD_SIM_HANDOFF')!='1': raise SystemExit('isolated moving simulator only')
     motion=json.loads((t/'motion_receipt.json').read_text()) if a.after_motion else None
@@ -94,6 +96,7 @@ def main():
     rclpy.init(); node=rclpy.create_node('shield_recovery_tf_probe',parameter_overrides=[Parameter('use_sim_time',value=True)])
     broadcaster=TransformBroadcaster(node); buffer=Buffer()
     _listener=TransformListener(buffer,node)  # Keep the TF listener alive for the lifetime of the node.
+    private_odom=node.create_publisher(Odometry,'/shield_probe/odom',10) if a.controller_probe else None
     grid=None; transfer=None; last=-1; latest=None; count=0; invalid=False; last_wall=0.; base='shield_probe_base'; odom='shield_probe_odom'
     report={'passed':False,'motion_authorized':False,'truth_used':False,'plans':[],'private_frames':[odom,base],'after_motion':a.after_motion}
     def grid_cb(m):
@@ -116,6 +119,16 @@ def main():
         if last>=0 and ts-last>500_000_000: invalid=True; return
         pose=transfer.odom_pose(ts,p); latest=compose(transfer.map_from_odom,pose)
         broadcaster.sendTransform([pose_tf('map',odom,transfer.map_from_odom,m.header.stamp),pose_tf(odom,base,pose,m.header.stamp)])
+        if private_odom is not None:
+            tw=m.twist.twist
+            if not all(math.isfinite(v) for vector in (tw.linear,tw.angular) for v in (vector.x,vector.y,vector.z)):
+                invalid=True; return
+            msg=Odometry(); msg.header.stamp=m.header.stamp; msg.header.frame_id=odom; msg.child_frame_id=base
+            msg.pose.pose.position.x,msg.pose.pose.position.y=pose[:2]
+            msg.pose.pose.orientation.z=math.sin(pose[2]/2); msg.pose.pose.orientation.w=math.cos(pose[2]/2)
+            msg.twist=m.twist
+            msg.pose.covariance=[1000. if i%7==0 else 0. for i in range(36)]
+            private_odom.publish(msg)
         last=ts; count+=1; last_wall=time.monotonic()
     node.create_subscription(OccupancyGrid,'/map',grid_cb,QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL))
     node.create_subscription(Odometry,'/ov_msckf/shield_fused_odom',raw,qos_profile_sensor_data)
@@ -193,6 +206,13 @@ def main():
                 writer=csv.writer(stream); writer.writerow(['x_m','y_m']); writer.writerows(points)
             report['plans'].append(metrics|{'start_map':start_pose,'goal_id':bytes(handle.goal_id.uuid).hex(),'request_ns':request_ns,'result_ns':node.get_clock().now().nanoseconds})
         report['passed']=len({p['goal_id'] for p in report['plans']})==2
+        if a.controller_probe:
+            plans_passed=report['passed']; report['passed']=False
+            from shield_vio.ros2.controller_probe import probe_controller
+            controller_report=probe_controller(node,path,spin_until,tf_ready)
+            (t/'controller_probe_report.json').write_text(json.dumps(controller_report,indent=2)+'\n')
+            report['controller_probe_passed']=controller_report['passed']
+            report['passed']=plans_passed and controller_report['passed']
     except (RuntimeError,ValueError,TypeError,AttributeError) as exc: report['reason']=str(exc)
     finally:
         report['live_tf_samples']=count; (t/'tf_planner_report.json').write_text(json.dumps(report,indent=2)+'\n'); print(json.dumps(report,indent=2),flush=True); node.destroy_node(); rclpy.try_shutdown()

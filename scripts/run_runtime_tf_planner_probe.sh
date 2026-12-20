@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Simulator-only private live TF and real Nav2 planner; no actuator bridge.
 set -eo pipefail
-[[ $# == 3 || $# == 4 ]] || { echo "usage: $0 SOURCE_CLEAN_ARM OUTPUT OPENVINS_WS [near|far|turned]"; exit 2; }
+[[ $# == 3 || $# == 4 || $# == 5 ]] || { echo "usage: $0 SOURCE_CLEAN_ARM OUTPUT OPENVINS_WS [near|far|turned] [--controller-probe]"; exit 2; }
 scenario="${4:-near}"
+controller="${5:-}"
+[[ -z "$controller" || "$controller" == --controller-probe ]]
+probe_args=()
+if [[ "$controller" == --controller-probe ]]; then probe_args+=(--controller-probe); fi
 case "$scenario" in near|far|turned) ;; *) echo "Unknown scenario: $scenario"; exit 2;; esac
 ws="$(realpath "$3")"
 src="$(realpath "$1")"
@@ -121,8 +125,12 @@ start fresh_evidence /usr/bin/python3 -m shield_vio.ros2.vio_epoch_evidence --ou
 fresh_evidence_pid=${pids[-1]}
 /usr/bin/python3 -m scripts.configure_probe_planner --template "$src/nav2.yaml" --output "$out/planner.yaml"
 start planner ros2 run nav2_planner planner_server --ros-args --params-file "$out/planner.yaml"
+if [[ "$controller" == --controller-probe ]]; then
+  /usr/bin/python3 -m scripts.configure_probe_controller --template "$src/nav2.yaml" --output "$out/controller.yaml"
+  start controller ros2 run nav2_controller controller_server --ros-args --params-file "$out/controller.yaml" -r cmd_vel:=/shield_probe/cmd_vel
+fi
 status=0
-/usr/bin/python3 -m shield_vio.ros2.runtime_tf_planner_probe --graph "$src/slam/optimized_graph.csv" --trial "$out" || status=$?
+/usr/bin/python3 -m shield_vio.ros2.runtime_tf_planner_probe --graph "$src/slam/optimized_graph.csv" --trial "$out" "${probe_args[@]}" || status=$?
 # Keep recording until probe and stationary truth evaluation finish.
 wait "$fresh_evidence_pid"
 wait "$map_evidence_pid"
