@@ -1,0 +1,62 @@
+name: Archived stereo and VIO truth validation
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/evaluate_stereo_consistency.py
+      - tests/test_stereo_consistency_score.py
+      - .github/workflows/stereo-truth-validation.yml
+  workflow_dispatch:
+    inputs:
+      live_run_id:
+        description: Optional completed live stereo consistency run ID
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p test_stereo_consistency_score.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: recovery-repeatability-evidence
+          run-id: 50636101239
+          github-token: ${{ github.token }}
+          path: trial
+      - name: Evaluate exact matched archived pose pairs
+        run: |
+          set -euo pipefail
+          mapfile -t roots < <(find trial -name motion_receipt.json -print)
+          test "${#roots[@]}" = 3
+          root="$(dirname "$(dirname "${roots[0]}")")"
+          python -m scripts.evaluate_stereo_consistency --repeatability-root "$root" --output results/archived
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.live_run_id != ''
+        with:
+          name: live-stereo-consistency-shadow
+          run-id: ${{ inputs.live_run_id }}
+          github-token: ${{ github.token }}
+          path: live
+      - name: Evaluate actual live observer output
+        if: github.event_name == 'workflow_dispatch' && inputs.live_run_id != ''
+        run: |
+          set -euo pipefail
+          mapfile -t roots < <(find live -name stereo-shadow-verdict.json -print)
+          test "${#roots[@]}" = 1
+          python -m scripts.evaluate_stereo_consistency --live-root "$(dirname "${roots[0]}")" --output results/live
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stereo-truth-validation
+          path: results/
+          if-no-files-found: error
+          retention-days: 30
