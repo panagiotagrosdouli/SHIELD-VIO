@@ -1,0 +1,44 @@
+name: Archived live command shadow truth validation
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/evaluate_live_command_shadow.py
+      - tests/test_live_command_shadow_score.py
+      - .github/workflows/live-command-shadow-score.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p test_live_command_shadow_score.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: live-command-consistency-shadow
+          run-id: 50637829127
+          github-token: ${{ github.token }}
+          path: trial
+      - name: Score archived live output without modifying original decisions
+        run: |
+          set -euo pipefail
+          mapfile -t roots < <(find trial -name shadow-verdict.json -print)
+          test "${#roots[@]}" = 1
+          root="$(dirname "${roots[0]}")"
+          test "$(cat "$root/repository-revision.txt")" = 786c9e64256515da69299ebfb891242e15ba45f1
+          python -m scripts.evaluate_live_command_shadow --root "$root" --output results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-shadow-truth-score
+          path: results/
+          if-no-files-found: error
+          retention-days: 30

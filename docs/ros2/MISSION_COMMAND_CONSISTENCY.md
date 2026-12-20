@@ -38,3 +38,23 @@ motion: slip, saturation, collision, delays and poor tracking may all cause
 a residual. The evidence supports a simulator-only shadow monitor and
 independent stereo/wheel validation, not active safety authorization.
 No runtime guard, estimator setting, or original mission verdict is changed.
+
+## Bounded-pause orchestrator run
+
+[50636902531](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/50636902531)
+completed zero of four eight-goal missions. The same offline scoring on
+the actual stored data produced:
+
+| Arm | Goals / 8 | 5 s matched windows | Median command–odom residual (m) | Maximum command–odom residual (m) | Maximum command–truth vector error (m) |
+|---|---:|---:|---:|---:|---:|
+| clean baseline | 2 | 502 | 0.151 | 0.399 | 0.086 |
+| clean SHIELD | 0 | 101 | 0.061 | 0.125 | 0.011 |
+| fault baseline | 6 | 4700 | 0.093 | 1.992 | 0.087 |
+| fault SHIELD | 1 | 402 | 0.130 | 0.626 | 0.079 |
+
+The SHIELD arms reported zero observed unsafe commanded-motion seconds
+under the existing evaluator, while baseline clean/fault reported
+13.933/180.555 seconds. Unequal goal completion and exposure prevent a
+matched superiority or collision-safety claim. Both SHIELD arms cancelled
+on HOLD_RELOCALIZE. The original mission verdict remains FAIL, despite
+the improvement in some arm goal counts.

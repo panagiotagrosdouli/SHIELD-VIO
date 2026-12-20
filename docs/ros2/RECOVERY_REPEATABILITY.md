@@ -22,3 +22,21 @@ trials can still be correlated; a success fraction from three trials does not
 establish reliability. No tolerance, speed, fault model or actuator policy
 changes are made. The workflow launches three genuine simulator sessions,
 not a replay or synthetic benchmark.
+
+## Observed three-repetition result
+
+[50636101239](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/50636101239)
+verified the same map, world and bootstrap configuration across the three
+independently restarted processes.
+
+| Repeat | Truth displacement (m) | Maximum map/VIO disagreement (m) | Moving | Live stop | Replan |
+|---|---:|---:|---|---|---|
+| 1 | 0.40120 | 0.14662 | PASS | PASS | PASS |
+| 2 | 0.40025 | 0.11059 | PASS | PASS | PASS |
+| 3 | 0.31777 | 0.15704 | FAIL | PASS | Not run |
+
+Overall 2/3 completed the moving-and-replan sequence, 3/3 confirmed the
+independent live stop diagnostic. Repeat 3 remained an interlock stop
+after 3.98 simulation seconds; its residual exceeded the 0.15 m gate.
+The original workflow therefore failed as intended. No threshold change
+is justified by these three same-configuration trials.

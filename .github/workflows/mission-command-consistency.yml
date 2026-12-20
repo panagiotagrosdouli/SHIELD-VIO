@@ -20,6 +20,7 @@ jobs:
         include:
           - {case: reference, run: '50597154343', revision: a0785283c312fbddc0f8cb027b699b97aa332124}
           - {case: cancelled, run: '50634817190', revision: 822c5d59edb3a8646695168d26cd5c81cf76e940}
+          - {case: bounded-pauses, run: '50636902531', revision: 799b06d58f791ec555c4b32f1bc358c1f4581588}
     steps:
       - uses: actions/checkout@v4
         with:
