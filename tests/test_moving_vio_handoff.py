@@ -1,7 +1,7 @@
 import math
 from types import SimpleNamespace
 import unittest
-from scripts.evaluate_moving_vio_handoff import evaluate_moving,gate
+from scripts.evaluate_moving_vio_handoff import evaluate_moving,gate,gate_with_diagnostics
 from shield_vio.ros2.sim_handoff_motion import clear_front
 
 
@@ -46,6 +46,22 @@ class MovingHandoff(unittest.TestCase):
     def test_unknown_loop_fails(self):
         f=fixture(); f[2][0]['loop_closure_id']=999
         self.assertIsNone(gate(f[0],f[2],f[3],f[4],f[5]))
+    def test_gate_reports_exact_fixed_transform_rejection(self):
+        f=fixture()
+        for row in f[5]:
+            if row['timestamp_ns']>=12e9: row['x']+=.5
+        result,detail=gate_with_diagnostics(f[0],f[2],f[3],f[4],f[5])
+        self.assertIsNone(result)
+        self.assertEqual(detail['gate_reason'],'fixed-transform disagreement')
+        self.assertEqual(detail['first_rejected_pair_ns'],12*10**9)
+        self.assertAlmostEqual(detail['first_rejected_position_m'],.5)
+    def test_gate_diagnostics_do_not_change_transform(self):
+        f=fixture()
+        result,detail=gate_with_diagnostics(f[0],f[2],f[3],f[4],f[5])
+        self.assertEqual(result,gate(f[0],f[2],f[3],f[4],f[5]))
+        self.assertEqual(detail['gate_reason'],'passed')
+        self.assertEqual(result['map_from_vio'],f[7]['map_from_vio'])
+        self.assertIsNone(gate_with_diagnostics(f[0],f[2],f[3],f[4],f[5][:1])[0])
     def test_lidar_interlock(self):
         scan=SimpleNamespace(ranges=[math.inf]*7,angle_min=-.6,angle_increment=.2,range_max=5.,range_min=.1)
         self.assertTrue(clear_front(scan)); scan.ranges[3]=.4; self.assertFalse(clear_front(scan)); scan.ranges[3]=math.nan; self.assertFalse(clear_front(scan))

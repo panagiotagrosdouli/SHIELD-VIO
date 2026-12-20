@@ -5,7 +5,7 @@ import json
 import math
 import time
 from pathlib import Path
-from scripts.evaluate_moving_vio_handoff import gate, stamp
+from scripts.evaluate_moving_vio_handoff import gate_with_diagnostics, stamp
 from scripts.evaluate_saved_map_relocalization import rows
 from scripts.bootstrap_zupt_evidence import cutoff_from_log, ready as bootstrap_ready
 
@@ -57,11 +57,11 @@ def main():
                     if now is not None:
                         # Ignore data newer than latest received clock; reproduce exact causal cutoff.
                         fresh=[r for r in fresh if stamp(r)<now]; maps=[r for r in maps if stamp(r)<now]; events=[r for r in events if stamp(r)<now]
-                    result=gate(graph,events,maps,prior,fresh)
+                    result,gate_detail=gate_with_diagnostics(graph,events,maps,prior,fresh)
                     if a.require_bootstrap_cutoff and cutoff is None:
                         cutoff=cutoff_from_log((t/'fresh_openvins.log').read_text(errors='replace'))
                     bootstrap_ok=not a.require_bootstrap_cutoff or bootstrap_ready(cutoff,maps,fresh,now)
-                    diagnostic={'bootstrap_cutoff_ns':cutoff,'bootstrap_ready':bootstrap_ok,'gate_passed':result is not None,'last_vio_ns':stamp(fresh[-1]) if fresh else None,'last_map_ns':stamp(maps[-1]) if maps else None,'last_pair_ns':result['last_pair_ns'] if result else None}
+                    diagnostic={**gate_detail,'bootstrap_cutoff_ns':cutoff,'bootstrap_ready':bootstrap_ok,'gate_passed':result is not None,'last_vio_ns':stamp(fresh[-1]) if fresh else None,'last_map_ns':stamp(maps[-1]) if maps else None,'last_pair_ns':result['last_pair_ns'] if result else None}
                     valid=(bootstrap_ok and result is not None and now is not None and 0<=now-result['last_pair_ns']<=2_000_000_000 and 0<=now-stamp(fresh[-1])<=500_000_000)
                 except (OSError,ValueError,KeyError,TypeError) as exc:
                     valid=False; diagnostic={'read_error':str(exc)}

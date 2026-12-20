@@ -1,5 +1,6 @@
 """Score a simulator-only moving handoff, with a fixed, estimated-only transform."""
 import argparse
+import bisect
 import json
 from pathlib import Path
 from scripts.evaluate_saved_map_relocalization import nearest, planar, rows
@@ -10,35 +11,55 @@ def stamp(row):
     return int(row['timestamp_ns'])
 
 
-def gate(graph, events, maps, prior, fresh):
-    """Causal gate. No simulator truth or command data accepted by this function."""
+def gate_with_diagnostics(graph, events, maps, prior, fresh):
+    """Same fixed-transform gate, with indexed associations and explicit rejection."""
     known={int(r['node_id']) for r in graph if int(r['node_id'])>0}
-    for seq in (prior,fresh):
+    for label,seq in (('prior',prior),('fresh',fresh)):
         if len(seq)<20 or stamp(seq[-1])-stamp(seq[0])<10**9:
-            return None
+            return None, {'gate_reason':f'insufficient {label} epoch'}
         if any(stamp(b)<=stamp(a) for a,b in zip(seq,seq[1:])) or any(r['frame_id']!='global' for r in seq):
-            return None
+            return None, {'gate_reason':f'invalid {label} epoch'}
     if stamp(prior[-1])>=stamp(fresh[0]):
-        return None
+        return None, {'gate_reason':'overlapping epochs'}
     if not any(stamp(e)<stamp(fresh[0]) and int(e['loop_closure_id']) in known
                and int(e['ref_id'])!=int(e['loop_closure_id']) for e in events):
-        return None
+        return None, {'gate_reason':'missing known-map visual loop'}
+    # The fresh epoch is already strictly ordered; build the index once instead
+    # of rebuilding and validating the entire sequence for every map sample.
+    stamps=[stamp(v) for v in fresh]
     matches=[]
     for m in maps:
-        if stamp(m)<stamp(fresh[0]) or stamp(m)>stamp(fresh[-1])-100_000_000 or m['frame_id']!='map':
+        t=stamp(m)
+        if t<stamps[0] or t>stamps[-1]-100_000_000 or m['frame_id']!='map':
             continue
-        v=nearest(fresh,stamp(m))
-        if v is not None:
-            matches.append((stamp(m),planar(m),planar(v)))
+        i=bisect.bisect_left(stamps,t)
+        j=min((max(0,i-1),min(i,len(stamps)-1)),key=lambda k:abs(stamps[k]-t))
+        if abs(stamps[j]-t)<=100_000_000:
+            matches.append((t,planar(m),planar(fresh[j])))
     if not matches:
-        return None
+        return None, {'gate_reason':'missing synchronized anchor'}
     t,m,v=matches[0]
     tf=alignment(v,m)
     checks=[(s,*error(apply(tf,p),q)) for s,q,p in matches if s>=t+10**9]
     support=sorted({x[0] for x in checks})
-    if len(support)<3 or support[-1]-support[0]<10**9 or any(x[1]>.15 or x[2]>10 for x in checks):
-        return None
-    return {'anchor_ns':t,'map_from_vio':list(tf),'last_pair_ns':support[-1],'support':len(support)}
+    detail={'anchor_ns':t,'support':len(support)}
+    if checks:
+        detail.update(max_map_disagreement_m=max(x[1] for x in checks),
+                      max_map_yaw_disagreement_deg=max(x[2] for x in checks))
+    if len(support)<3 or support[-1]-support[0]<10**9:
+        return None, detail | {'gate_reason':'insufficient post-anchor support'}
+    if any(x[1]>.15 or x[2]>10 for x in checks):
+        first=next(x for x in checks if x[1]>.15 or x[2]>10)
+        return None, detail | {'gate_reason':'fixed-transform disagreement',
+                               'first_rejected_pair_ns':first[0],
+                               'first_rejected_position_m':first[1],
+                               'first_rejected_yaw_deg':first[2]}
+    return {'anchor_ns':t,'map_from_vio':list(tf),'last_pair_ns':support[-1],'support':len(support)}, detail | {'gate_reason':'passed'}
+
+
+def gate(graph, events, maps, prior, fresh):
+    """Causal gate. No simulator truth or command data accepted by this function."""
+    return gate_with_diagnostics(graph,events,maps,prior,fresh)[0]
 
 
 def evaluate_moving(graph,mapping_truth,events,maps,prior,fresh,truth,receipt,commands):

@@ -35,7 +35,7 @@ jobs:
       run:
         shell: bash
     env:
-      ZUPT_PROFILE: ${{ inputs.profile || 'strict_disparity' }}
+      ZUPT_PROFILE: ${{ inputs.profile || 'bootstrap_only' }}
       OPENVINS_REVISION: 69488123ed9362dd44b6f28e7f4680abbff1442b
     steps:
       - uses: actions/checkout@v4

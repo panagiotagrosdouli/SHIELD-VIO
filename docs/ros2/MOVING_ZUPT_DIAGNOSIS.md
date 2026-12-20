@@ -49,3 +49,16 @@ This is a causal engineering alternative, not a proven fix until simulator
 runtime and independent truth evaluation pass. In particular, normal feature
 updates may still drift or fail in low-texture scenes. A missed marker or
 insufficient post-cutoff support denies motion rather than relaxing the gate.
+
+## Explicit causal gate rejection
+
+The fixed-transform gate now indexes the already-validated VIO timestamps once
+per evaluation; it preserves the original 100 ms association tolerance, anchor,
+support and disagreement thresholds. The runtime interlock records the exact
+gate reason, maximum residual and first rejected map/VIO pair rather than only
+a boolean. Replaying all three archived trials up to their recorded start/stop
+timestamps reproduced a passing pre-motion gate and a fixed-transform
+disagreement at stop (0.259, 0.176, 0.261 m respectively). This is an offline
+verification, not a new successful motion trial. Automatic and manual moving
+workflow defaults now both select the experimental bootstrap-only profile;
+all three profiles remain selectable.
