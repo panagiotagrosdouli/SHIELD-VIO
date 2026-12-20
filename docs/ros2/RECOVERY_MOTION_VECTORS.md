@@ -28,9 +28,36 @@ are closer to truth. These observations motivate separate local-motion
 consensus and map-correction validation, not unconditional trust in one
 stream or relaxation of the existing gate.
 
-The three trials have different motion windows, sparse map associations,
+The first three trials have different motion windows, sparse map associations,
 and potentially different arrival timing. Their source map/world and
 near spawn match, but they are not independent experimental seeds or
 a causal comparison. Relative vector error is not absolute localization
 accuracy. The strict run remains a failure; the offline workflow produces
 diagnostics and does not change any original verdict.
+
+## First rejected map pair
+
+In [50633827816](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/50633827816),
+the fixed-transform position residual increased from 0.07291 to 0.30999 m
+over 41.4–42.4 s simulation time. The offline residual reproduces the live
+position and yaw rejection; all four streams have exact timestamp matches.
+
+| Stream | Body-frame dx (m) | dy (m) | Relative vector error (m) |
+|---|---:|---:|---:|
+| Gazebo truth | 0.0800 | 0.0000 | 0.0000 |
+| OpenVINS | 0.0847 | 0.0143 | 0.0150 |
+| Independent stereo | 0.1080 | -0.0523 | 0.0594 |
+| RTAB-Map global pose | 0.2941 | -0.2953 | 0.3647 |
+
+The global pose jump dominates the observed relative error in this interval.
+This does not establish its internal cause or justify bypassing the gate.
+Over the whole aborted command interval (5.028 s; truth displacement
+0.3982 m), VIO and stereo vector errors were 0.0516 and 0.0919 m.
+The independent live stop monitor confirmed 39 stereo samples and 47 zero
+command echoes, max stereo position range 0.000549 m. Command echo is not
+actuator acknowledgement. The original moving verdict remains FAIL.
+
+The diagnostic selects the previous recorded post-anchor map observation,
+not necessarily the previous live accepted pair. It reports whether the
+offline nearest-timestamp residual matches the recorded rejection; missing
+first-rejection evidence is explicitly marked unavailable.

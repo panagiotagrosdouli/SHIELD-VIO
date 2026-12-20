@@ -5,7 +5,7 @@ import json
 import math
 from pathlib import Path
 from scripts.evaluate_saved_map_relocalization import nearest, planar, rows
-from scripts.evaluate_saved_map_vio_handoff import error
+from scripts.evaluate_saved_map_vio_handoff import apply, error
 from shield_vio.ros2.recovery_contract import compose, inverse
 
 
@@ -69,12 +69,48 @@ def measure(vio,stereo,maps,truth,start,stop):
     return result,trace
 
 
+def rejection_diagnostic(vio,stereo,maps,truth,motion):
+    """Compare the last adjacent recorded map pair, without changing the interlock."""
+    interlock=motion.get('interlock',{})
+    rejected=interlock.get('first_rejected_pair_ns')
+    if rejected is None:
+        return {'available':False,'reason':'no recorded first rejected pair'}
+    prior=[int(r['timestamp_ns']) for r in maps
+           if r['frame_id']=='map' and motion['anchor_ns']<=int(r['timestamp_ns'])<rejected]
+    if not prior:
+        return {'available':False,'reason':'no preceding post-anchor map observation'}
+    previous=max(prior)
+    residuals=[]
+    for t in (previous,rejected):
+        m=nearest(maps,t,max_ns=0)
+        v=nearest(vio,t)
+        if m is None or m['frame_id']!='map' or v is None:
+            return {'available':False,'reason':'missing synchronized map/VIO pair'}
+        position,yaw=error(apply(motion['map_from_vio'],planar(v)),planar(m))
+        residuals.append({'timestamp_ns':t,'position_m':position,'yaw_deg':yaw,
+                          'vio_offset_ns':int(v['timestamp_ns'])-t})
+    recorded=interlock['first_rejected_position_m']
+    recorded_yaw=interlock['first_rejected_yaw_deg']
+    # Offline nearest pairing may differ from the live causal association.
+    reproduced=(math.isclose(residuals[-1]['position_m'],recorded,abs_tol=1e-6)
+                and math.isclose(residuals[-1]['yaw_deg'],recorded_yaw,abs_tol=1e-6))
+    result,_=measure(vio,stereo,maps,truth,previous,rejected)
+    return {'available':True,'previous_map_ns':previous,'rejected_map_ns':rejected,
+            'recorded_position_m':recorded,'recorded_yaw_deg':recorded_yaw,
+            'offline_residual_matches_live':reproduced,'residuals':residuals,
+            'relative_motion':result['common_map_vectors'],
+            'endpoint_offsets_ns':result['endpoint_offsets_ns'],
+            'interval_s':result['command_interval_s']}
+
+
+
 def evaluate(trial):
     read=lambda p:json.loads((trial/p).read_text())
     motion=read('motion_receipt.json'); verdict=read('moving_report.json')
     provenance=read('receipt.json')
-    result,trace=measure(rows(trial/'fresh_vio.csv'),rows(trial/'stereo_odom.csv'),rows(trial/'poses.csv'),
-                         rows(trial/'evaluation_only/truth.csv'),motion['start_ns'],motion['stop_ns'])
+    streams=[rows(trial/p) for p in ('fresh_vio.csv','stereo_odom.csv','poses.csv','evaluation_only/truth.csv')]
+    result,trace=measure(*streams,motion['start_ns'],motion['stop_ns'])
+    result['first_rejection']=rejection_diagnostic(*streams,motion)
     return {'diagnostic_only':True,'motion_authorized':False,'truth_evaluation_only':True,
             'pilot_passed':verdict['passed'],'motion_status':motion['status'],'zupt_profile':verdict.get('zupt_profile'),
             'source_map_sha256':provenance['source_map_sha256'],'source_world_sha256':provenance['source_world_sha256'],

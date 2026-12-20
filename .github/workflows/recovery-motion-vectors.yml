@@ -21,6 +21,7 @@ jobs:
           - {case: strict, run: '50627550483'}
           - {case: bootstrap, run: '50628567567'}
           - {case: post-motion, run: '50632677562'}
+          - {case: live-stop-abort, run: '50633827816'}
     steps:
       - uses: actions/checkout@v4
         with:
