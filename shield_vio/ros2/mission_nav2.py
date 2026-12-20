@@ -354,8 +354,12 @@ def main():
                                       recovery_supervisor_state=state, error=reason)
                         active = None
                         if recovery is None or recovery_token is None or not wait_for_recovery(wall_end, sim_end):
+                            result["recovery_phase"] = recovery.phase.name if recovery is not None else None
+                            result["recovery_contract_reason"] = recovery.reason if recovery is not None else None
+                            result["recovery_epoch_observed"] = recovery_epoch
                             result["error"] = (recovery.reason if recovery is not None and recovery.reason
-                                               else reason)
+                                               else (f"recovery did not reach replan; phase={result['recovery_phase']}"
+                                                     if recovery is not None else reason))
                             mission_aborted = True
                         else:
                             result["recovery_attempts"].append({
