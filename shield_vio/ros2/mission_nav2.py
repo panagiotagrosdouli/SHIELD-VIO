@@ -23,6 +23,23 @@ def _goal_interlock_reason(supervisor_state):
     return f"supervisor state {supervisor_state!r} is not motion-permitted"
 
 
+class _GoalStartupInterlock:
+    """Bounded, zero-command startup allowance; never forgive a real hold."""
+    def __init__(self,started_wall,timeout_s=10.):
+        self.deadline=started_wall+timeout_s
+        self.permitted_seen=False
+
+    def reason(self,state,wall,state_wall):
+        if not math.isfinite(wall) or not 0<=wall-state_wall<=1.:
+            return 'stale supervisor state'
+        if state in _MOTION_PERMITTED_STATES:
+            self.permitted_seen=True
+            return None
+        if not self.permitted_seen and wall<self.deadline and state in ('WAIT_COMMAND','RECOVERY_DWELL'):
+            return None
+        return _goal_interlock_reason(state) or 'unconfirmed supervisor state'
+
+
 def _cancel_goal_evidence(handle, result_future, spin_until, deadline, *, canceled_status, terminal_statuses):
     """Cancel one exact UUID and wait for its terminal action result.
 
@@ -144,14 +161,16 @@ def main():
     map_ready = False
     last_readiness = {}
     state = "UNKNOWN"
+    state_wall = -math.inf
 
     def grid(m):
         nonlocal map_ready
         map_ready = bool(m.data) and any(x == 0 for x in m.data)
 
     def supervisor(m):
-        nonlocal state
+        nonlocal state, state_wall
         state = m.data
+        state_wall = time.monotonic()
 
     node.create_subscription(OccupancyGrid, "/map", grid,
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -293,9 +312,10 @@ def main():
                 done = active.get_result_async()
                 active_result = done
                 entry["goal_id"] = bytes(active.goal_id.uuid).hex()
+                startup_interlock=_GoalStartupInterlock(time.monotonic())
                 while (rclpy.ok() and not done.done() and time.monotonic() < wall_end
                        and now() < sim_end):
-                    reason = _goal_interlock_reason(state)
+                    reason = startup_interlock.reason(state,time.monotonic(),state_wall)
                     if reason is not None:
                         cancellation = cancel_active(active, done)
                         entry.update(status="cancelled_by_supervisor" if cancellation["cancel_confirmed"] else "cancel_not_confirmed",

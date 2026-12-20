@@ -69,10 +69,17 @@ class Supervisor:
 
     def step(self, now, command, scan_ok, sensor_ok, map_ok, score, odom_consistent=True):
         # Independent collision/watchdog guard is identical in both arms.
-        if (not scan_ok or command is None or not math.isfinite(now)
-                or not all(math.isfinite(x) for x in command)):
+        if (not scan_ok or not math.isfinite(now)
+                or (command is not None and not all(math.isfinite(x) for x in command))):
             self.healthy_since = None
             return 0., 0., "INDEPENDENT_STOP"
+        if command is None:
+            self.healthy_since = None
+            if self.shield and not odom_consistent:
+                return 0., 0., "HOLD_DIVERGENCE"
+            if self.shield and (not sensor_ok or not map_ok or not math.isfinite(score) or score >= .8):
+                return 0., 0., "HOLD_RELOCALIZE"
+            return 0., 0., "WAIT_COMMAND"
         if self.shield:
             if not odom_consistent:
                 self.healthy_since = None

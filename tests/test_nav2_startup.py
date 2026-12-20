@@ -108,5 +108,29 @@ class TestCancellationEvidence(unittest.TestCase):
             self.assertFalse(result['cancel_confirmed'])
 
 
+class TestGoalStartupInterlock(unittest.TestCase):
+    def test_wait_and_dwell_only_before_initial_permission(self):
+        from shield_vio.ros2.mission_nav2 import _GoalStartupInterlock
+        gate=_GoalStartupInterlock(1.)
+        self.assertIsNone(gate.reason('WAIT_COMMAND',2.,2.))
+        self.assertIsNone(gate.reason('RECOVERY_DWELL',3.,3.))
+        self.assertIsNone(gate.reason('RUN',4.,4.))
+        self.assertIsNotNone(gate.reason('WAIT_COMMAND',5.,5.))
+
+    def test_real_hold_stale_and_timeout_not_excused(self):
+        from shield_vio.ros2.mission_nav2 import _GoalStartupInterlock
+        for state in ('INDEPENDENT_STOP','HOLD_DIVERGENCE','HOLD_RELOCALIZE','OPERATOR_HOLD','UNKNOWN'):
+            self.assertIsNotNone(_GoalStartupInterlock(1.).reason(state,2.,2.))
+        self.assertIsNotNone(_GoalStartupInterlock(1.).reason('WAIT_COMMAND',12.,12.))
+        self.assertIsNotNone(_GoalStartupInterlock(1.).reason('RUN',3.,1.))
+
+    def test_no_command_state_cannot_hide_actual_fault(self):
+        from shield_vio.ros2.mission_policy import Supervisor
+        self.assertEqual(Supervisor(True).step(1.,None,True,True,True,0.),(0.,0.,'WAIT_COMMAND'))
+        self.assertEqual(Supervisor(True).step(1.,None,False,True,True,0.),(0.,0.,'INDEPENDENT_STOP'))
+        self.assertEqual(Supervisor(True).step(1.,None,True,True,True,0.,False),(0.,0.,'HOLD_DIVERGENCE'))
+        self.assertEqual(Supervisor(True).step(1.,None,True,False,True,0.),(0.,0.,'HOLD_RELOCALIZE'))
+
+
 if __name__ == "__main__":
     unittest.main()
