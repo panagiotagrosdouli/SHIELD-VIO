@@ -31,3 +31,15 @@ modify the original mission, or release motion. All limits are provisional
 engineering gates. The remaining integration must connect the recovery
 contract to actual cancellation, exclusive primary TF/odom, active replanning
 and a separately verified motion interlock.
+
+## Independent planner integration gate
+
+Because the probe cannot actuate the simulated robot and independently repeats
+stationary localization and estimator restart, relevant planner changes now
+also trigger its own push workflow. This permits testing the real Nav2 planner
+in parallel with the moving recovery ablations, without treating motion
+recovery as proven. Each successful action must return a finite map-frame
+path, start within 0.25 m of the implicit live TF start, terminate within
+0.25 m of the fixed goal and have length at least 0.10 m. Actual path coordinates
+are exported as two CSV files and their lengths/start/end errors recorded.
+This is not a full navigation mission or a collision-freedom certificate.

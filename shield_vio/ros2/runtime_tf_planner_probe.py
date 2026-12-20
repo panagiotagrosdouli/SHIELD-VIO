@@ -4,6 +4,7 @@ Uses the independently localized map and real corrected OpenVINS output;
 private TF children avoid disturbing the existing RTAB-Map tree.
 """
 import argparse
+import csv
 import json
 import math
 import os
@@ -29,6 +30,23 @@ def select_goal(grid, origin):
             if all(grid.data[j*info.width+i]==0 for i in range(ix-radius,ix+radius+1) for j in range(iy-radius,iy+radius+1) if (i-ix)**2+(j-iy)**2<=radius**2):
                 return (x,y,origin[2]+a)
     return None
+
+
+def path_metrics(path,start,target):
+    """Verify actual planner output against its implicit TF start and fixed goal."""
+    if path.header.frame_id!='map' or len(path.poses)<2:
+        raise ValueError('empty or wrong-frame path')
+    points=[]
+    for item in path.poses:
+        p=item.pose.position
+        if item.header.frame_id not in ('','map') or not all(math.isfinite(v) for v in (p.x,p.y,p.z)):
+            raise ValueError('invalid path pose')
+        points.append((p.x,p.y))
+    start_error=math.dist(points[0],start[:2]); end_error=math.dist(points[-1],target[:2])
+    length=sum(math.dist(a,b) for a,b in zip(points,points[1:]))
+    if start_error>.25 or end_error>.25 or length<.1:
+        raise ValueError('path start, endpoint or length failed')
+    return {'poses':len(points),'start_error_m':start_error,'endpoint_error_m':end_error,'path_length_m':length},points
 
 
 def main():
@@ -132,8 +150,9 @@ def main():
         target=select_goal(grid,latest)
         if target is None: raise RuntimeError('no nearby mapped free goal')
         report['goal_map']=target
-        for _ in range(2):
+        for plan_index in range(2):
             if not tf_ready(): raise RuntimeError('TF stale before planning')
+            start_pose=tuple(latest)
             goal=ComputePathToPose.Goal(); goal.use_start=False; goal.goal=PoseStamped(); goal.goal.header.frame_id='map'; goal.goal.header.stamp=node.get_clock().now().to_msg()
             goal.goal.pose.position.x,goal.goal.pose.position.y=target[:2]; goal.goal.pose.orientation.z=math.sin(target[2]/2); goal.goal.pose.orientation.w=math.cos(target[2]/2)
             f=planner.send_goal_async(goal)
@@ -141,10 +160,12 @@ def main():
             handle=f.result(); f=handle.get_result_async()
             if not spin_until(f.done,20): handle.cancel_goal_async(); raise RuntimeError('planning deadline')
             result=f.result(); path=result.result.path
-            if result.status!=GoalStatus.STATUS_SUCCEEDED or path.header.frame_id!='map' or len(path.poses)<2: raise RuntimeError('no successful actual path')
-            end=path.poses[-1].pose.position; error=math.hypot(end.x-target[0],end.y-target[1])
-            if error>.25 or not tf_ready(): raise RuntimeError('path endpoint or TF check failed')
-            report['plans'].append({'poses':len(path.poses),'endpoint_error_m':error,'goal_id':bytes(handle.goal_id.uuid).hex()})
+            if result.status!=GoalStatus.STATUS_SUCCEEDED: raise RuntimeError('no successful actual path')
+            metrics,points=path_metrics(path,start_pose,target)
+            if not tf_ready(): raise RuntimeError('TF check failed after plan')
+            with (t/f'nav2_path_{plan_index+1}.csv').open('x',newline='') as stream:
+                writer=csv.writer(stream); writer.writerow(['x_m','y_m']); writer.writerows(points)
+            report['plans'].append(metrics|{'start_map':start_pose,'goal_id':bytes(handle.goal_id.uuid).hex()})
         report['passed']=len({p['goal_id'] for p in report['plans']})==2
     except (RuntimeError,ValueError,TypeError,AttributeError) as exc: report['reason']=str(exc)
     finally:

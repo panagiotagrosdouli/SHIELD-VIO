@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import yaml
-from shield_vio.ros2.runtime_tf_planner_probe import select_goal
+from shield_vio.ros2.runtime_tf_planner_probe import select_goal, path_metrics
 from scripts.configure_probe_planner import configure
 
 
@@ -24,6 +24,13 @@ class ProbeTests(unittest.TestCase):
     def test_rotated_grid(self):
         g=grid(yaw=math.pi/2); g.info.origin.position.x=2
         self.assertIsNotNone(select_goal(g,(0,0,0)))
+    def test_actual_path_metrics(self):
+        path=NS(header=NS(frame_id='map'),poses=[NS(header=NS(frame_id='map'),pose=NS(position=NS(x=x,y=0,z=0))) for x in (0,.25,.5)])
+        r,points=path_metrics(path,(0,0,0),(.5,0,0)); self.assertAlmostEqual(r['path_length_m'],.5); self.assertEqual(len(points),3)
+        with self.assertRaises(ValueError): path_metrics(path,(1,0,0),(.5,0,0))
+        with self.assertRaises(ValueError): path_metrics(path,(0,0,0),(1,0,0))
+        path.poses[1].pose.position.x=math.nan
+        with self.assertRaises(ValueError): path_metrics(path,(0,0,0),(.5,0,0))
     def test_planner_only(self):
         with TemporaryDirectory() as d:
             src=Path(d)/'src.yml'; dst=Path(d)/'dst.yml'

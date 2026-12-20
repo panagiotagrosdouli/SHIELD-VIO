@@ -1,6 +1,13 @@
 name: Real Gazebo live recovery TF and Nav2 planner probe
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'shield_vio/ros2/runtime_tf_planner_probe.py'
+      - 'scripts/configure_probe_planner.py'
+      - 'scripts/run_runtime_tf_planner_probe.sh'
+      - '.github/workflows/runtime-tf-planner-probe.yml'
   workflow_run:
     workflows: ['Continuous VIO epoch replay and recovery contract']
     types: [completed]
@@ -10,7 +17,7 @@ permissions:
   actions: read
 jobs:
   handoff:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     container: ros:jazzy-ros-base
     timeout-minutes: 45
