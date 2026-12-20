@@ -26,6 +26,9 @@ fi
 if [[ "$frontend" == openvins ]]; then ws="$(realpath "$ws")"; fi
 [[ "$condition" == clean || "$condition" == fault || ( "$condition" == manual && "$interactive" == true ) ]]
 [[ "$mode" == baseline || "$mode" == shield ]]
+if [[ "${SHIELD_POST_HOLD_OBSERVE:-0}" == 1 ]]; then
+  [[ "$condition" == fault && "$mode" == shield && "$interactive" == false && "$frontend" == openvins && "$scene" == lab && "$smoke" == false ]] || { echo "Post-hold observer requires headless lab fault SHIELD OpenVINS mission"; exit 2; }
+fi
 # Validate optional research profiles before creating output or starting ROS.
 PYTHONPATH="$root:${PYTHONPATH:-}" /usr/bin/python3 -c 'import sys; from shield_vio.ros2.simulation_profiles import validate_options; validate_options(*sys.argv[1:5], smoke=sys.argv[5]=="true", interactive=sys.argv[6]=="true")' "$scene" "$condition" "$fault_profile" "$obstacle" "$smoke" "$interactive"
 [[ ! -e "$out" ]]
@@ -154,6 +157,11 @@ mission_args=(--manage-startup --scene "$scene")
 if [[ "$smoke" == true ]]; then mission_args+=(--smoke); fi
 /usr/bin/python3 -m shield_vio.ros2.mission_nav2 "${mission_args[@]}" --output "$out/mission.json" 2>&1 | tee "$out/mission.log" || status=$?
 stop "$nav2"
+if [[ "${SHIELD_POST_HOLD_OBSERVE:-0}" == 1 ]]; then
+  observe_status=0
+  /usr/bin/python3 -m shield_vio.ros2.post_hold_observer --mission "$out/mission.json" --output "$out/post_hold" || observe_status=$?
+  printf '%s\n' "$observe_status" > "$out/post_hold_exit_code.txt"
+fi
 stop "$supervisor"
 stop "$evidence"
 stop "$truth"
@@ -162,4 +170,5 @@ stop "$gazebo"
 test -s "$out/map.db"
 /usr/bin/python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute("PRAGMA integrity_check").fetchone()==("ok",)' "$out/map.db"
 exit "$status"
+
 
