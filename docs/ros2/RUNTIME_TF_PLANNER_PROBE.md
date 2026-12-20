@@ -43,3 +43,25 @@ path, start within 0.25 m of the implicit live TF start, terminate within
 0.25 m of the fixed goal and have length at least 0.10 m. Actual path coordinates
 are exported as two CSV files and their lengths/start/end errors recorded.
 This is not a full navigation mission or a collision-freedom certificate.
+
+## First verified runtime result (2026-12-20)
+
+[Run 50627131325](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/50627131325)
+passed both live Nav2 action requests after a physical simulator estimator
+process restart. Each path contained 21 poses, length 0.55939 m, start error
+0.01590 m, and planned endpoint error 0 m. The private TF broadcaster emitted
+30 fresh samples during the probe; independent stationary evaluation used 186
+post-anchor pairs, with maximum truth position error 0.22623 m and yaw error
+0.99154 degrees. The endpoint error describes the planned path, not physical
+arrival. No motion was commanded.
+
+The expanded workflow builds OpenVINS once, then independently launches near,
+far and turned simulations (the same displaced spawns used in saved-map
+relocalization). Each trial has a fresh database copy, isolated Gazebo
+partition and separate process and path evidence. A failed trial does not
+prevent the other trials from running. The summary requires all three runner
+exit codes, source map/world hashes, both planner and independent handoff
+verdicts, distinct action IDs, and path CSV counts and lengths. It fails on
+missing or negative evidence and reports all scenario results. The extra poses
+are exploratory replication in one scene, not a held-out benchmark. No
+controller or velocity bridge is introduced.

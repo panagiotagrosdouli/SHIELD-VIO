@@ -7,6 +7,8 @@ on:
       - 'shield_vio/ros2/runtime_tf_planner_probe.py'
       - 'scripts/configure_probe_planner.py'
       - 'scripts/run_runtime_tf_planner_probe.sh'
+      - 'scripts/summarize_runtime_planner_probes.py'
+      - 'tests/test_runtime_planner_summary.py'
       - '.github/workflows/runtime-tf-planner-probe.yml'
   workflow_run:
     workflows: ['Continuous VIO epoch replay and recovery contract']
@@ -20,7 +22,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     container: ros:jazzy-ros-base
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -63,6 +65,7 @@ jobs:
         run: |
           /usr/bin/python3 -m unittest discover -s tests -p test_runtime_tf_planner_probe.py
           /usr/bin/python3 -m unittest discover -s tests -p test_saved_map_relocalization.py
+          /usr/bin/python3 -m unittest discover -s tests -p test_runtime_planner_summary.py
           bash -n scripts/run_runtime_tf_planner_probe.sh
           map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
           test "$(cat "$map_root/repository-revision.txt")" = a0785283c312fbddc0f8cb027b699b97aa332124
@@ -74,7 +77,16 @@ jobs:
       - name: Live private TF and Nav2 planning after actual restart
         run: |
           map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
-          bash scripts/run_runtime_tf_planner_probe.sh "$map_root/clean_baseline" results/runtime-tf-planner-probe /tmp/openvins_ws
+          set -euo pipefail
+          root=results/runtime-tf-planner-probe
+          mkdir -p "$root"
+          for scenario in near far turned; do
+            status=0
+            bash scripts/run_runtime_tf_planner_probe.sh "$map_root/clean_baseline" "$root/$scenario" /tmp/openvins_ws "$scenario" || status=$?
+            mkdir -p "$root/$scenario"
+            printf '%s\n' "$status" > "$root/$scenario/runner_exit.txt"
+          done
+          /usr/bin/python3 -m scripts.summarize_runtime_planner_probes --source "$map_root/clean_baseline" --root "$root"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

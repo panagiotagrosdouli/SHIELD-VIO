@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Simulator-only private live TF and real Nav2 planner; no actuator bridge.
 set -eo pipefail
-[[ $# == 3 ]] || { echo "usage: $0 SOURCE_CLEAN_ARM OUTPUT OPENVINS_WS"; exit 2; }
-scenario=near
+[[ $# == 3 || $# == 4 ]] || { echo "usage: $0 SOURCE_CLEAN_ARM OUTPUT OPENVINS_WS [near|far|turned]"; exit 2; }
+scenario="${4:-near}"
+case "$scenario" in near|far|turned) ;; *) echo "Unknown scenario: $scenario"; exit 2;; esac
 ws="$(realpath "$3")"
 src="$(realpath "$1")"
 out="$(realpath -m "$2")"
