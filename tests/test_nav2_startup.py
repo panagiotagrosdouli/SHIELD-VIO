@@ -3,10 +3,20 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from shield_vio.ros2.mission_nav2 import _ManagedStartup, _startup_inputs_ready
+from shield_vio.ros2.mission_nav2 import (_ManagedStartup, _goal_interlock_reason,
+                                          _startup_inputs_ready)
 
 
 class TestStartup(unittest.TestCase):
+    def test_goal_interlock_allows_only_motion_states(self):
+        self.assertIsNone(_goal_interlock_reason("UNKNOWN"))
+        self.assertIsNone(_goal_interlock_reason("RUN"))
+        self.assertIsNone(_goal_interlock_reason("SLOW"))
+        for state in ("INDEPENDENT_STOP", "HOLD_DIVERGENCE", "HOLD_RELOCALIZE",
+                      "RECOVERY_DWELL", "OPERATOR_HOLD"):
+            with self.subTest(state=state):
+                self.assertIn(state, _goal_interlock_reason(state))
+
     def test_requires_all_real_inputs(self):
         valid = dict(map_ready=True, tf=True, odom_tf=True, clock_ns=1, fault_relay=1)
         self.assertTrue(_startup_inputs_ready(valid))
