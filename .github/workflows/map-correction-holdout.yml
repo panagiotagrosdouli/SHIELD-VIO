@@ -1,0 +1,57 @@
+name: Archived Gazebo prospective map correction evaluation
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/evaluate_correction_holdout.py
+      - tests/test_correction_holdout.py
+      - .github/workflows/map-correction-holdout.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  holdout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {case: strict, run: '50627550483'}
+          - {case: bootstrap, run: '50628567567'}
+          - {case: post-motion, run: '50632677562'}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p test_correction_holdout.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: moving-vio-handoff-evidence
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: trial
+      - uses: actions/download-artifact@v4
+        with:
+          name: live-vio-nav2-mission-evidence-1729
+          run-id: 50597154343
+          github-token: ${{ github.token }}
+          path: source-map
+      - name: Evaluate each candidate only on a later observation
+        run: |
+          set -euo pipefail
+          mapfile -t roots < <(find trial -name motion_receipt.json -print)
+          test "${#roots[@]}" = 1
+          map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
+          test "$(cat "$map_root/repository-revision.txt")" = a0785283c312fbddc0f8cb027b699b97aa332124
+          python -m scripts.evaluate_correction_holdout --trial "$(dirname "${roots[0]}")" --source "$map_root/clean_baseline" --output results/correction_holdout.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prospective-correction-${{ matrix.case }}
+          path: results/
+          if-no-files-found: error
+          retention-days: 30

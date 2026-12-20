@@ -44,3 +44,15 @@ This proves only estimated stationarity and transport-level zero-command
 evidence in the simulator, not motor acknowledgement or a certified physical
 stop. The provisional covariance limits and live timing must still be verified
 against the actual ROS runtime; the monitor never releases motion.
+
+### Observed live stop result
+
+Run [50633827816](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/50633827816)
+confirmed the live stop observer: 39 stereo poses, 47 fresh zero-command
+echoes, maximum position range 0.000549 m and yaw range 0.00457 degrees.
+The same moving experiment failed at the existing map/VIO interlock
+(0.309985 m disagreement versus the 0.15 m limit). No Nav2 planner was
+started. This is a successful live stop after an unsuccessful motion
+trial, not a fully successful recovery. The combined evaluator now
+preserves the motion failure and independent stop result even when a
+planner report is intentionally absent.

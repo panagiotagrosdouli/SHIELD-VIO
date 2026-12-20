@@ -35,12 +35,20 @@ def main():
     try:
         read=lambda file:json.loads((t/file).read_text())
         motion=read('motion_receipt.json')
-        result=evaluate(motion,read('moving_report.json'),read('tf_planner_report.json'),rows(t/'evaluation_only/truth.csv'))
+        moving=read('moving_report.json')
+        # A refused movement deliberately has no planner report; preserve the
+        # upstream gate decision and still report independent stop evidence.
+        if moving.get('passed') is not True or motion.get('status')!='completed':
+            result={'passed':False,'motion_authorized':False,'reason':'moving recovery failed; planner intentionally not required',
+                    'motion_status':motion.get('status'),'moving_reason':moving.get('reason')}
+        else:
+            result=evaluate(motion,moving,read('tf_planner_report.json'),rows(t/'evaluation_only/truth.csv'))
         if args.require_live_stop:
             stop=read('live_stop_report.json')
-            if stop.get('confirmed') is not True or stop.get('stop_ns')!=motion.get('stop_ns') or stop.get('motion_authorized') is not False:
-                result.update(passed=False,reason='missing or invalid live stop evidence')
-            result['live_stop_confirmed']=stop.get('confirmed') is True
+            stop_valid=(stop.get('confirmed') is True and stop.get('stop_ns')==motion.get('stop_ns') and stop.get('motion_authorized') is False)
+            result['live_stop_confirmed']=stop_valid
+            if not stop_valid:
+                result.update(passed=False,live_stop_reason='missing or invalid live stop evidence')
     except (OSError,ValueError,TypeError,KeyError) as exc:
         result={'passed':False,'motion_authorized':False,'reason':str(exc)}
     (t/'post_motion_replan_report.json').write_text(json.dumps(result,indent=2)+'\n')
