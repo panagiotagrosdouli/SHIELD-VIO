@@ -1,0 +1,51 @@
+name: Archived Gazebo independent stop evidence
+on:
+  push:
+    branches: [main]
+    paths:
+      - shield_vio/ros2/stop_evidence.py
+      - scripts/evaluate_stop_evidence.py
+      - tests/test_stop_evidence.py
+      - .github/workflows/archived-stop-evidence.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stop-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p test_stop_evidence.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: moving-vio-handoff-evidence
+          run-id: 50628567567
+          github-token: ${{ github.token }}
+          path: bootstrap
+      - uses: actions/download-artifact@v4
+        with:
+          name: moving-vio-handoff-evidence
+          run-id: 50627550483
+          github-token: ${{ github.token }}
+          path: strict
+      - name: Evaluate both archived stop intervals
+        run: |
+          set -euo pipefail
+          for case in bootstrap strict; do
+            mapfile -t roots < <(find "$case" -name motion_receipt.json -print)
+            test "${#roots[@]}" = 1
+            python -m scripts.evaluate_stop_evidence --trial "$(dirname "${roots[0]}")" --output "results/stop-evidence/$case.json"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: independent-stop-evidence
+          path: results/stop-evidence/
+          if-no-files-found: error
+          retention-days: 30
