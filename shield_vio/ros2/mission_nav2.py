@@ -85,6 +85,8 @@ def main():
                    help="start our private Nav2 lifecycle manager after estimated map/TF readiness")
     p.add_argument("--allow-recovery", action="store_true",
                    help="opt into evidence-gated restart and replan after a supervisor stop")
+    p.add_argument("--enforce-goal-interlock", action="store_true",
+                   help="cancel active goals on supervisor stop without recovery replan")
     p.add_argument("--recovery-timeout", type=float, default=120.)
     p.add_argument("--recovery-dwell", type=float, default=2.)
     p.add_argument("--recovery-epoch-topic", default="/mission/recovery_epoch")
@@ -329,7 +331,7 @@ def main():
                 while (rclpy.ok() and not done.done() and time.monotonic() < wall_end
                        and now() < sim_end):
                     reason = _goal_interlock_reason(state)
-                    if reason is not None:
+                    if reason is not None and (args.allow_recovery or args.enforce_goal_interlock):
                         if recovery is not None:
                             recovery_goal_id = f"goal-{index}-attempt-{len(record['attempts'])}"
                             recovery_baseline_epoch = recovery_epoch
