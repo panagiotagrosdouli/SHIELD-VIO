@@ -77,6 +77,10 @@ stop() {
   wait "$pid" 2>/dev/null || true
 }
 cleanup() {
+  if [[ -n "${recovery_controller:-}" ]]; then kill "$recovery_controller" 2>/dev/null || true; fi
+  if [[ -s "${recovery_pids_file:-}" ]]; then
+    while read -r pid; do [[ -n "$pid" ]] && stop "$pid"; done < "$recovery_pids_file"
+  fi
   if [[ -n "${nav2:-}" ]]; then stop "$nav2"; fi
   if [[ -n "${supervisor:-}" ]]; then stop "$supervisor"; fi
   for ((i=${#pids[@]}-1;i>=0;i--)); do stop "${pids[i]}"; done
@@ -98,7 +102,9 @@ slam=${pids[-1]}
 if [[ "$frontend" == openvins ]]; then
   start openvins ros2 launch "$launch_root/live_openvins.launch.py" \
     config:="$out/openvins/config/estimator_config.yaml"
+  openvins=${pids[-1]}
   start vio_adapter /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter --output "$out/vio_adapter.json"
+  vio_adapter=${pids[-1]}
 fi
 start stereo_bridge /usr/bin/python3 -m shield_vio.ros2.gazebo_stereo_bridge --world "$out/world.sdf" --imu-origin
 start faults /usr/bin/python3 -m shield_vio.ros2.mission_fault_relay --condition "$condition" --output "$out/faults.csv" --scene "$scene" --fault-profile "$fault_profile" --obstacle "$obstacle"
@@ -152,6 +158,39 @@ gazebo=${pids[-1]}
 status=0
 mission_args=(--manage-startup --scene "$scene")
 if [[ "$smoke" == true ]]; then mission_args+=(--smoke); fi
+if [[ "${SHIELD_IN_MISSION_RECOVERY:-0}" == 1 ]]; then
+  [[ "$frontend" == openvins && "$interactive" == false && "$smoke" == false ]] || {
+    echo "in-mission recovery requires non-interactive OpenVINS without smoke mode" >&2
+    exit 2
+  }
+  restart_at="${SHIELD_IN_MISSION_RESTART_AT:-40}"
+  epoch="${SHIELD_IN_MISSION_RECOVERY_EPOCH:-1}"
+  recovery_pids_file="$out/recovery_processes.txt"
+  recovery_epoch_topic="${SHIELD_IN_MISSION_RECOVERY_EPOCH_TOPIC:-/mission/recovery_epoch}"
+  [[ "$restart_at" =~ ^[0-9]+([.][0-9]+)?$ && "$epoch" =~ ^[0-9]+$ ]] || {
+    echo "invalid in-mission recovery timing or epoch" >&2
+    exit 2
+  }
+  : > "$recovery_pids_file"
+  (
+    trap - EXIT INT TERM
+    sleep "$restart_at"
+    stop "$openvins"
+    stop "$vio_adapter"
+    setsid ros2 launch "$launch_root/live_openvins.launch.py" \
+      config:="$out/openvins/config/estimator_config.yaml" > "$out/recovery_openvins.log" 2>&1 &
+    fresh_openvins=$!
+    setsid /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter \
+      --output "$out/recovery_vio_adapter.json" > "$out/recovery_vio_adapter.log" 2>&1 &
+    fresh_adapter=$!
+    printf '%s\n%s\n' "$fresh_openvins" "$fresh_adapter" > "$recovery_pids_file"
+    printf '{"epoch":%s,"restart_at_s":%s,"old_openvins_pid":%s,"old_adapter_pid":%s,"fresh_openvins_pid":%s,"fresh_adapter_pid":%s}\n' \
+      "$epoch" "$restart_at" "$openvins" "$vio_adapter" "$fresh_openvins" "$fresh_adapter" > "$out/recovery_receipt.json"
+    ros2 topic pub --once "$recovery_epoch_topic" std_msgs/msg/UInt64 "{data: $epoch}" > "$out/recovery_epoch.log" 2>&1
+  ) &
+  recovery_controller=$!
+  mission_args+=(--allow-recovery --recovery-epoch-topic "$recovery_epoch_topic")
+fi
 /usr/bin/python3 -m shield_vio.ros2.mission_nav2 "${mission_args[@]}" --output "$out/mission.json" 2>&1 | tee "$out/mission.log" || status=$?
 stop "$nav2"
 stop "$supervisor"
