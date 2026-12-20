@@ -1,0 +1,71 @@
+name: Reacquired map transfer candidate validation
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/evaluate_reacquired_map_transfer.py
+      - tests/test_reacquired_map_transfer.py
+      - .github/workflows/reacquired-map-transfer.yml
+  workflow_run:
+    workflows: ['Real Gazebo stationary saved-map reacquisition after motion']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      reacquisition_run_id:
+        description: Completed stationary map reacquisition run ID
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p test_reacquired_map_transfer.py -v
+  transfer:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: stationary-map-reacquisition-evidence
+          run-id: ${{ inputs.reacquisition_run_id || github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: trial
+      - uses: actions/download-artifact@v4
+        with:
+          name: live-vio-nav2-mission-evidence-1729
+          run-id: 50597154343
+          github-token: ${{ github.token }}
+          path: source-map
+      - name: Validate new frozen transform without altering odometry
+        run: |
+          set -euo pipefail
+          mapfile -t roots < <(find trial -name motion_receipt.json -print)
+          test "${#roots[@]}" = 1
+          map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
+          test "$(cat "$map_root/repository-revision.txt")" = a0785283c312fbddc0f8cb027b699b97aa332124
+          python -m scripts.evaluate_reacquired_map_transfer --source "$map_root/clean_baseline" --trial "$(dirname "${roots[0]}")" --output results/map_transfer_candidate.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reacquired-map-transfer-candidate
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30

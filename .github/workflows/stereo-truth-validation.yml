@@ -41,14 +41,12 @@ jobs:
           root="$(dirname "$(dirname "${roots[0]}")")"
           python -m scripts.evaluate_stereo_consistency --repeatability-root "$root" --output results/archived
       - uses: actions/download-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && inputs.live_run_id != ''
         with:
           name: live-stereo-consistency-shadow
-          run-id: ${{ inputs.live_run_id }}
+          run-id: ${{ inputs.live_run_id || '50666105762' }}
           github-token: ${{ github.token }}
           path: live
       - name: Evaluate actual live observer output
-        if: github.event_name == 'workflow_dispatch' && inputs.live_run_id != ''
         run: |
           set -euo pipefail
           mapfile -t roots < <(find live -name stereo-shadow-verdict.json -print)
