@@ -1,0 +1,67 @@
+name: Archived moving recovery profile comparison
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/compare_moving_profiles.py
+      - tests/test_moving_profile_comparison.py
+      - .github/workflows/moving-profile-comparison.yml
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install matplotlib==3.10.8
+      - run: python -m unittest discover -s tests -p test_moving_profile_comparison.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50624305472
+          github-token: ${{ github.token }}
+          name: moving-vio-handoff-evidence
+          path: original
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50625894559
+          github-token: ${{ github.token }}
+          name: moving-vio-handoff-evidence
+          path: strict
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50626517760
+          github-token: ${{ github.token }}
+          name: moving-vio-handoff-evidence
+          path: bootstrap
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50597154343
+          github-token: ${{ github.token }}
+          name: live-vio-nav2-mission-evidence-1729
+          path: source-map
+      - name: Compare verified archived simulator observations
+        run: |
+          set -euo pipefail
+          trial_root() {
+            local -a receipts
+            mapfile -t receipts < <(find "$1" -name motion_receipt.json -print)
+            test "${#receipts[@]}" = 1 || return 1
+            dirname "${receipts[0]}"
+          }
+          map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
+          test "$(cat "$map_root/repository-revision.txt")" = a0785283c312fbddc0f8cb027b699b97aa332124
+          python -m scripts.compare_moving_profiles --original "$(trial_root original)" --strict "$(trial_root strict)" --bootstrap "$(trial_root bootstrap)" --source "$map_root/clean_baseline" --output results/profile-comparison
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archived-moving-profile-comparison
+          path: results/profile-comparison/
+          if-no-files-found: error
+          retention-days: 30
