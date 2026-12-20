@@ -8,6 +8,21 @@ from pathlib import Path
 from shield_vio.ros2.simulation_profiles import SCENES, goal_route
 
 
+_MOTION_PERMITTED_STATES = frozenset(("RUN", "SLOW"))
+
+
+def _goal_interlock_reason(supervisor_state):
+    """Return a fail-closed reason for a non-permitted supervisor state.
+
+    ``UNKNOWN`` is tolerated during startup because the first status message
+    may arrive after the Nav2 action server. Once a concrete state is seen,
+    only RUN and SLOW may keep a goal active.
+    """
+    if supervisor_state == "UNKNOWN" or supervisor_state in _MOTION_PERMITTED_STATES:
+        return None
+    return f"supervisor state {supervisor_state!r} is not motion-permitted"
+
+
 def _startup_inputs_ready(readiness):
     """Only real estimated map/TF and a running simulation can enable Nav2."""
     return bool(readiness["map_ready"] and readiness["tf"] and readiness["odom_tf"]
@@ -109,9 +124,12 @@ def main():
     node.create_subscription(OccupancyGrid, "/map", grid,
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     node.create_subscription(String, "/mission/supervisor_state", supervisor, 10)
-    result = {"interactive": args.interactive, "goal_count": 0 if args.interactive else len(goals), "goals": [], "mission_started": False, "confirmatory": False}
+    result = {"interactive": args.interactive, "goal_count": 0 if args.interactive else len(goals),
+              "goals": [], "mission_started": False, "confirmatory": False,
+              "recovery_required": False}
     result["scene"] = args.scene
     active = None
+    mission_aborted = False
 
     def now():
         return node.get_clock().now().nanoseconds
@@ -232,7 +250,23 @@ def main():
                     entry["status"] = "rejected"
                     break
                 done = active.get_result_async()
-                if not spin_until(done.done, wall_end, sim_end):
+                while (rclpy.ok() and not done.done() and time.monotonic() < wall_end
+                       and now() < sim_end):
+                    reason = _goal_interlock_reason(state)
+                    if reason is not None:
+                        cancel = active.cancel_goal_async()
+                        spin_until(cancel.done, time.monotonic()+10)
+                        entry.update(status="cancelled_by_supervisor", supervisor_state=state,
+                                     interlock_reason=reason, end_ns=now())
+                        result.update(recovery_required=True, recovery_reason=reason,
+                                      recovery_supervisor_state=state, error=reason)
+                        active = None
+                        mission_aborted = True
+                        break
+                    rclpy.spin_once(node, timeout_sec=.1)
+                if mission_aborted:
+                    break
+                if not done.done():
                     cancel = active.cancel_goal_async()
                     spin_until(cancel.done, time.monotonic()+10)
                     entry["status"] = "deadline"
@@ -249,6 +283,8 @@ def main():
                                   min(wall_end,time.monotonic()+45), sim_end):
                     break
             if not record["succeeded"]:
+                break
+            if mission_aborted:
                 break
         result["end_ns"] = now()
     except (KeyboardInterrupt, ExternalShutdownException):
