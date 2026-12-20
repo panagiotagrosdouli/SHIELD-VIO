@@ -72,5 +72,41 @@ class TestStartup(unittest.TestCase):
         self.assertEqual(startup.status, "failed")
 
 
+class TestCancellationEvidence(unittest.TestCase):
+    def evidence(self, *, cancel_uuid=b'correct', return_code=0, status=5, terminal=True):
+        from shield_vio.ros2.mission_nav2 import _cancel_goal_evidence
+        handle=Mock()
+        handle.goal_id.uuid=b'correct'
+        future=Mock()
+        future.done.side_effect=[False, terminal]
+        future.result.return_value=SimpleNamespace(status=status)
+        cancel=handle.cancel_goal_async.return_value
+        cancel.done.return_value=True
+        cancel.result.return_value=SimpleNamespace(return_code=return_code, goals_canceling=[
+            SimpleNamespace(goal_id=SimpleNamespace(uuid=cancel_uuid))])
+        evidence=_cancel_goal_evidence(handle,future,lambda predicate,deadline:predicate(),10.,
+                                       canceled_status=5,terminal_statuses=(4,5,6))
+        handle.cancel_goal_async.assert_called_once()
+        return evidence
+
+    def test_exact_goal_and_terminal_cancel_required(self):
+        result=self.evidence()
+        self.assertTrue(result['cancel_confirmed'])
+        self.assertTrue(result['terminal_confirmed'])
+        self.assertEqual(result['goal_id'],b'correct'.hex())
+
+    def test_ack_only_is_not_terminal_evidence(self):
+        result=self.evidence(terminal=False)
+        self.assertTrue(result['cancel_acknowledged'])
+        self.assertFalse(result['terminal_confirmed'])
+        self.assertFalse(result['cancel_confirmed'])
+
+    def test_wrong_uuid_rejection_and_racing_result_not_cancel_success(self):
+        for result in (self.evidence(cancel_uuid=b'wrong'),self.evidence(return_code=1),
+                       self.evidence(status=4),self.evidence(status=6)):
+            self.assertTrue(result['terminal_confirmed'])
+            self.assertFalse(result['cancel_confirmed'])
+
+
 if __name__ == "__main__":
     unittest.main()

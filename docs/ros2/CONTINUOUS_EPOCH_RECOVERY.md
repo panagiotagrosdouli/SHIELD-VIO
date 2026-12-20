@@ -28,3 +28,16 @@ stopped state, process identity, freshness, cancellation terminal status,
 TF ownership, costmap readiness and accepted replan before any release. The
 frozen benchmark and current mission policy remain unchanged. No runtime TF
 broadcast or Nav2 replan is claimed by this offline stage.
+
+## Actual Nav2 cancellation evidence
+
+The existing live mission adapter now records the action UUID, CancelGoal
+return code, membership of that exact UUID in the cancellation response, and
+the terminal result for the original goal future. An acknowledgement alone
+is not sufficient; only an acknowledged cancellation followed by CANCELED
+counts as confirmed cancellation. A racing SUCCEEDED or ABORTED result proves
+a terminal action but not a successful cancellation. Timeout or transport
+failure remains unconfirmed and the mission aborts; cleanup makes a bounded
+best-effort cancellation attempt for any unresolved action. No automatic
+goal resubmission, estimator restart, or motion release is added by this
+change. Physical stop remains a separate condition for the recovery contract.

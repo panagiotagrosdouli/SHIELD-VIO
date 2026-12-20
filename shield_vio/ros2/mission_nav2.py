@@ -23,6 +23,38 @@ def _goal_interlock_reason(supervisor_state):
     return f"supervisor state {supervisor_state!r} is not motion-permitted"
 
 
+def _cancel_goal_evidence(handle, result_future, spin_until, deadline, *, canceled_status, terminal_statuses):
+    """Cancel one exact UUID and wait for its terminal action result.
+
+    CancelGoal acknowledgement alone is not evidence that the controller has
+    stopped. A terminal result is necessary, but physical stop is a separate
+    supervisor check. This helper never permits motion or restarts a process.
+    """
+    goal_id = bytes(handle.goal_id.uuid)
+    evidence = {"goal_id": goal_id.hex(), "cancel_acknowledged": False,
+                "terminal_confirmed": False, "cancel_confirmed": False}
+    try:
+        if not result_future.done():
+            future = handle.cancel_goal_async()
+            if spin_until(future.done, deadline):
+                reply = future.result()
+                evidence["cancel_return_code"] = int(reply.return_code)
+                evidence["cancel_acknowledged"] = (
+                    reply.return_code == 0 and
+                    any(bytes(g.goal_id.uuid) == goal_id for g in reply.goals_canceling))
+    except Exception as exc:
+        evidence["cancel_error"] = str(exc)
+    try:
+        if spin_until(result_future.done, deadline):
+            status = int(result_future.result().status)
+            evidence["terminal_status"] = status
+            evidence["terminal_confirmed"] = status in terminal_statuses
+            evidence["cancel_confirmed"] = evidence["cancel_acknowledged"] and status == canceled_status
+    except Exception as exc:
+        evidence["result_error"] = str(exc)
+    return evidence
+
+
 def _startup_inputs_ready(readiness):
     """Only real estimated map/TF and a running simulation can enable Nav2."""
     return bool(readiness["map_ready"] and readiness["tf"] and readiness["odom_tf"]
@@ -129,6 +161,7 @@ def main():
               "recovery_required": False}
     result["scene"] = args.scene
     active = None
+    active_result = None
     mission_aborted = False
 
     def now():
@@ -140,6 +173,14 @@ def main():
                 return True
             rclpy.spin_once(node, timeout_sec=.1)
         return False
+
+    def cancel_active(handle, future, seconds=10.):
+        return _cancel_goal_evidence(
+            handle, future, spin_until, time.monotonic()+seconds,
+            canceled_status=GoalStatus.STATUS_CANCELED,
+            terminal_statuses=(GoalStatus.STATUS_CANCELED, GoalStatus.STATUS_SUCCEEDED,
+                               GoalStatus.STATUS_ABORTED))
+
 
     origin = None
 
@@ -250,30 +291,39 @@ def main():
                     entry["status"] = "rejected"
                     break
                 done = active.get_result_async()
+                active_result = done
+                entry["goal_id"] = bytes(active.goal_id.uuid).hex()
                 while (rclpy.ok() and not done.done() and time.monotonic() < wall_end
                        and now() < sim_end):
                     reason = _goal_interlock_reason(state)
                     if reason is not None:
-                        cancel = active.cancel_goal_async()
-                        spin_until(cancel.done, time.monotonic()+10)
-                        entry.update(status="cancelled_by_supervisor", supervisor_state=state,
-                                     interlock_reason=reason, end_ns=now())
+                        cancellation = cancel_active(active, done)
+                        entry.update(status="cancelled_by_supervisor" if cancellation["cancel_confirmed"] else "cancel_not_confirmed",
+                                     supervisor_state=state, interlock_reason=reason, end_ns=now(),
+                                     cancellation=cancellation)
                         result.update(recovery_required=True, recovery_reason=reason,
-                                      recovery_supervisor_state=state, error=reason)
-                        active = None
+                                      recovery_supervisor_state=state, error=reason,
+                                      recovery_cancel_confirmed=cancellation["cancel_confirmed"])
+                        if cancellation["terminal_confirmed"]:
+                            active = None
+                            active_result = None
                         mission_aborted = True
                         break
                     rclpy.spin_once(node, timeout_sec=.1)
                 if mission_aborted:
                     break
                 if not done.done():
-                    cancel = active.cancel_goal_async()
-                    spin_until(cancel.done, time.monotonic()+10)
-                    entry["status"] = "deadline"
-                    active = None
+                    cancellation = cancel_active(active, done)
+                    entry.update(status="deadline", cancellation=cancellation, end_ns=now())
+                    if cancellation["terminal_confirmed"]:
+                        active = None
+                        active_result = None
+                    else:
+                        raise RuntimeError("deadline cancellation did not reach a terminal result")
                     break
                 reply = done.result()
                 active = None
+                active_result = None
                 entry.update(status=int(reply.status), end_ns=now())
                 if reply.status == GoalStatus.STATUS_SUCCEEDED:
                     record["succeeded"] = True
@@ -296,10 +346,13 @@ def main():
     finally:
         if active is not None:
             try:
-                f = active.cancel_goal_async()
-                spin_until(f.done,time.monotonic()+5)
-            except Exception:
-                pass
+                if active_result is None:
+                    active_result = active.get_result_async()
+                result["cleanup_cancellation"] = cancel_active(active, active_result, seconds=5.)
+                if not result["cleanup_cancellation"]["terminal_confirmed"]:
+                    result.setdefault("error", "active Nav2 goal lacked terminal cancellation evidence")
+            except Exception as exc:
+                result.setdefault("error", f"cleanup cancellation: {exc}")
         result["completed_goals"] = sum(x["succeeded"] for x in result["goals"])
         result["mission_complete"] = not args.interactive and result["completed_goals"] == result["goal_count"]
         args.output.write_text(json.dumps(result,indent=2)+"\n")
