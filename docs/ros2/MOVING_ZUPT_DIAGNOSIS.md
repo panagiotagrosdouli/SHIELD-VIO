@@ -27,3 +27,25 @@ displacement and map disagreement evidence without changing failure to pass.
 The moving workflow triggers on relevant code pushes, so this ablation runs
 without rerunning an older commit. The downstream replay and planner remain
 success-gated. No original benchmark configuration or earlier result changed.
+
+## Bootstrap-only alternative
+
+The next independent variant keeps the original 0.5 px disparity threshold
+but explicitly terminates ZUPT after one simulated second from successful
+initialization in the fresh process. The opt-in patch is applied on the
+pinned, already Jazzy-patched OpenVINS source only for the moving workflow;
+only the fresh process receives `SHIELD_ZUPT_BOOTSTRAP_ONLY=1`. The previous
+process and frozen benchmarks retain their original semantics. All three
+upstream ZUPT update/feed gates honor the latched closed state. The genuine
+camera branch emits a single timestamped marker and returns to normal MSCKF
+propagation and feature updates; no pose, truth or synthetic measurement is
+injected. The bounded motion supervisor waits for that marker and at least
+three seconds with three distinct independent map/VIO pairs after closure,
+in addition to the original agreement and freshness interlocks. Offline
+scoring verifies the marker and the causal sample support. The strict
+threshold and original variants remain selectable workflow inputs.
+
+This is a causal engineering alternative, not a proven fix until simulator
+runtime and independent truth evaluation pass. In particular, normal feature
+updates may still drift or fail in low-texture scenes. A missed marker or
+insufficient post-cutoff support denies motion rather than relaxing the gate.

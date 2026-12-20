@@ -71,6 +71,10 @@ def evaluate_moving(graph,mapping_truth,events,maps,prior,fresh,truth,receipt,co
             or not any(r['reason']=='completed' and stamp(r)==end and float(r['linear_x'])==0 for r in commands)):
         return out | {'reason':'missing or inconsistent bounded command evidence'}
     prefix=lambda seq:[r for r in seq if stamp(r)<start]
+    if receipt.get('bootstrap_required'):
+        from scripts.bootstrap_zupt_evidence import ready
+        if not ready(receipt.get('bootstrap_cutoff_ns'),prefix(maps),prefix(fresh),start):
+            return out | {'reason':'bootstrap cutoff not supported before motion'}
     pre=gate(graph,prefix(events),prefix(maps),prior,prefix(fresh))
     if pre is None or pre['anchor_ns']!=receipt['anchor_ns'] or len(receipt['map_from_vio'])!=3 or any(abs(a-b)>1e-8 for a,b in zip(pre['map_from_vio'],receipt['map_from_vio'])):
         return out | {'reason':'no reproducible causal pre-motion transform'}
@@ -114,7 +118,16 @@ def main():
         r=json.loads((t/'epoch_processes.json').read_text())
         if r['prior_pid']==r['fresh_pid'] or not r['prior_group_stopped'] or r['motion_authorized']:
             raise ValueError('invalid process isolation')
-        report=evaluate_moving(rows(s/'slam/optimized_graph.csv'),rows(s/'evaluation_only/truth.csv'),rows(t/'events.csv'),rows(t/'poses.csv'),rows(t/'prior_vio.csv'),rows(t/'fresh_vio.csv'),rows(t/'evaluation_only/truth.csv'),json.loads((t/'motion_receipt.json').read_text()),rows(t/'motion_commands.csv'))
+        motion=json.loads((t/'motion_receipt.json').read_text())
+        profile=json.loads((t/'openvins/config/fresh_zupt_receipt.json').read_text())
+        if bool(profile['bootstrap_only'])!=bool(motion.get('bootstrap_required')):
+            raise ValueError('fresh ZUPT profile does not match motion policy')
+        if profile['bootstrap_only'] and motion.get('status')=='completed':
+            from scripts.bootstrap_zupt_evidence import cutoff_from_log
+            if cutoff_from_log((t/'fresh_openvins.log').read_text(errors='replace'))!=motion.get('bootstrap_cutoff_ns') or motion.get('bootstrap_cutoff_ns') is None:
+                raise ValueError('missing or inconsistent upstream bootstrap cutoff marker')
+        report=evaluate_moving(rows(s/'slam/optimized_graph.csv'),rows(s/'evaluation_only/truth.csv'),rows(t/'events.csv'),rows(t/'poses.csv'),rows(t/'prior_vio.csv'),rows(t/'fresh_vio.csv'),rows(t/'evaluation_only/truth.csv'),motion,rows(t/'motion_commands.csv'))
+        report['zupt_profile']=profile['profile']
     except (OSError,ValueError,KeyError,TypeError) as exc:
         report={'passed':False,'reason':str(exc)}
     (t/'moving_report.json').write_text(json.dumps(report,indent=2)+'\n'); print(json.dumps(report,indent=2))

@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from scripts.evaluate_moving_vio_handoff import gate, stamp
 from scripts.evaluate_saved_map_relocalization import rows
+from scripts.bootstrap_zupt_evidence import cutoff_from_log, ready as bootstrap_ready
 
 
 def clear_front(scan):
@@ -24,6 +25,7 @@ def main():
     from rclpy.qos import qos_profile_sensor_data
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--graph',type=Path,required=True); p.add_argument('--trial',type=Path,required=True)
+    p.add_argument('--require-bootstrap-cutoff',action='store_true')
     a=p.parse_args(); t=a.trial
     # This node is only instantiated by the isolated headless simulation runner.
     import os
@@ -41,7 +43,8 @@ def main():
         scan_ns=m.header.stamp.sec*10**9+m.header.stamp.nanosec; scan_wall=time.monotonic(); clear=clear_front(m)
     node.create_subscription(Clock,'/clock',clock,qos_profile_sensor_data)
     node.create_subscription(LaserScan,'/shield_lab/scan',scan,qos_profile_sensor_data)
-    receipt={'status':'no_authorization','simulation_only':True}
+    receipt={'status':'no_authorization','simulation_only':True,'bootstrap_required':a.require_bootstrap_cutoff}
+    cutoff=None
     deadline=time.monotonic()+80
     try:
         with (t/'motion_commands.csv').open('x',newline='') as f:
@@ -55,8 +58,11 @@ def main():
                         # Ignore data newer than latest received clock; reproduce exact causal cutoff.
                         fresh=[r for r in fresh if stamp(r)<now]; maps=[r for r in maps if stamp(r)<now]; events=[r for r in events if stamp(r)<now]
                     result=gate(graph,events,maps,prior,fresh)
-                    diagnostic={'gate_passed':result is not None,'last_vio_ns':stamp(fresh[-1]) if fresh else None,'last_map_ns':stamp(maps[-1]) if maps else None,'last_pair_ns':result['last_pair_ns'] if result else None}
-                    valid=(result is not None and now is not None and 0<=now-result['last_pair_ns']<=2_000_000_000 and 0<=now-stamp(fresh[-1])<=500_000_000)
+                    if a.require_bootstrap_cutoff and cutoff is None:
+                        cutoff=cutoff_from_log((t/'fresh_openvins.log').read_text(errors='replace'))
+                    bootstrap_ok=not a.require_bootstrap_cutoff or bootstrap_ready(cutoff,maps,fresh,now)
+                    diagnostic={'bootstrap_cutoff_ns':cutoff,'bootstrap_ready':bootstrap_ok,'gate_passed':result is not None,'last_vio_ns':stamp(fresh[-1]) if fresh else None,'last_map_ns':stamp(maps[-1]) if maps else None,'last_pair_ns':result['last_pair_ns'] if result else None}
+                    valid=(bootstrap_ok and result is not None and now is not None and 0<=now-result['last_pair_ns']<=2_000_000_000 and 0<=now-stamp(fresh[-1])<=500_000_000)
                 except (OSError,ValueError,KeyError,TypeError) as exc:
                     valid=False; diagnostic={'read_error':str(exc)}
                 safe=(valid and clear and scan_ns is not None and 0<=now-scan_ns<=500_000_000 and wall-clock_wall<.5 and wall-scan_wall<.5)
@@ -69,7 +75,7 @@ def main():
                     else:
                         cmd.linear.x=.08; reason='bounded_motion'
                 elif safe and pub.get_subscription_count()>0:
-                    frozen=result; started=now; receipt.update(start_ns=now,anchor_ns=result['anchor_ns'],map_from_vio=result['map_from_vio'],status='moving')
+                    frozen=result; started=now; receipt.update(bootstrap_cutoff_ns=cutoff,start_ns=now,anchor_ns=result['anchor_ns'],map_from_vio=result['map_from_vio'],status='moving')
                     cmd.linear.x=.08; reason='bounded_motion'
                 pub.publish(cmd); log.writerow([now,cmd.linear.x,reason]); f.flush()
                 if reason in ('completed','interlock_stop'):
