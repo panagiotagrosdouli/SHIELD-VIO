@@ -26,7 +26,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install matplotlib==3.10.8
-      - run: python -m unittest discover -s tests -p test_moving_diagnostics.py -v
+      - run: |
+          python -m unittest discover -s tests -p test_moving_diagnostics.py -v
+          python -m unittest discover -s tests -p test_map_correction_shadow.py -v
       - uses: actions/download-artifact@v4
         with:
           run-id: ${{ inputs.run_id || github.event.workflow_run.id }}
@@ -47,6 +49,7 @@ jobs:
           map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
           test "$(cat "$map_root/repository-revision.txt")" = a0785283c312fbddc0f8cb027b699b97aa332124
           python -m scripts.diagnose_moving_recovery --trial "$(dirname "${roots[0]}")" --source "$map_root/clean_baseline" --output results/motion-diagnostic
+          python -m scripts.replay_map_correction_shadow --trial "$(dirname "${roots[0]}")" --output results/motion-diagnostic
       - uses: actions/upload-artifact@v4
         if: always()
         with:

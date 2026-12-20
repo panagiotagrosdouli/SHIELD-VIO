@@ -49,3 +49,25 @@ thresholds and estimator settings are unchanged. The diagnostic workflow
 now checks the original map hash and reports both estimators' independent
 truth errors and stereo relative displacement when available. No ground truth
 enters runtime. The bootstrap-only trial remains independent and ongoing.
+
+## Bootstrap-only follow-up (run 50626517760)
+
+The upstream bootstrap closure was observed at 32.750 simulated seconds.
+Motion lasted 4.996 s, truth displacement 0.399349 m, OpenVINS displacement
+0.420307 m (105.25% of truth magnitude). There were five paired moving
+observations. The unchanged interlock stopped after map/VIO disagreement
+reached 0.260932 m. The original source map hash was verified: maxima over
+those five observations were 0.357529 m RTAB-Map and 0.246852 m aligned VIO
+truth error. It remains a failed trial, despite near-complete movement.
+
+A diagnostic-only shadow correction method separates continuous local VIO
+from global map corrections. It pairs three streams within 100 ms of the
+map observation and within 100 ms of one another. Consecutive VIO and stereo
+relative poses must agree within provisional 0.08 m and 5 degrees; a gap over
+1.5 s resets support. Three candidate map-from-VIO transforms with at least
+one second support and pairwise agreement within 0.12 m/5 degrees are needed
+before a median/circular-mean candidate is reported. Inconsistent candidates
+are rejected; no transform is published and no motion is authorized. No
+truth is used. Old artifacts without the independent stereo stream explicitly
+report missing evidence. The new stereo-enabled repeat will allow a causal
+replay of this design before any live integration.
