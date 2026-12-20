@@ -9,6 +9,8 @@ on:
       - 'shield_vio/ros2/recovery_contract.py'
       - 'tests/test_recovery_contract.py'
       - 'tests/test_nav2_startup.py'
+  push:
+    branches: [codex/in-mission-recovery]
   workflow_dispatch:
 permissions:
   contents: read
