@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Simulator-only bounded motion after fresh-VIO handoff; no Nav2 or TF handoff.
+# Simulator-only bounded motion; optional read-only live Nav2 planning after stop.
 set -eo pipefail
-[[ $# == 3 || $# == 4 ]] || { echo "usage: $0 SOURCE_CLEAN_ARM OUTPUT OPENVINS_WS [original|strict_disparity|bootstrap_only]"; exit 2; }
+[[ $# == 3 || $# == 4 || $# == 5 ]] || { echo "usage: $0 SOURCE_CLEAN_ARM OUTPUT OPENVINS_WS [original|strict_disparity|bootstrap_only] [--replan]"; exit 2; }
 zupt_profile=${4:-original}
 [[ "$zupt_profile" == original || "$zupt_profile" == strict_disparity || "$zupt_profile" == bootstrap_only ]]
+replan="${5:-}"
+[[ -z "$replan" || "$replan" == --replan ]]
+map_duration=160; fresh_duration=90
+if [[ "$replan" == --replan ]]; then map_duration=340; fresh_duration=280; fi
 scenario=near
 ws="$(realpath "$3")"
 src="$(realpath "$1")"
@@ -84,8 +88,8 @@ start bridge ros2 run ros_gz_bridge parameter_bridge \
   '/shield_lab/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan' \
   '/model/shield_lab_robot/pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V' \
   '/shield_lab/gz_cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist'
-start stereo_odom_evidence /usr/bin/python3 -m shield_vio.ros2.stereo_odom_evidence --output "$out/stereo_odom.csv" --duration 160
-start map_evidence /usr/bin/python3 -m shield_vio.ros2.relocalization_evidence --output "$out" --duration 160
+start stereo_odom_evidence /usr/bin/python3 -m shield_vio.ros2.stereo_odom_evidence --output "$out/stereo_odom.csv" --duration "$map_duration"
+start map_evidence /usr/bin/python3 -m shield_vio.ros2.relocalization_evidence --output "$out" --duration "$map_duration"
 map_evidence_pid=${pids[-1]}
 start gazebo gz sim -v 3 -s -r --headless-rendering "$out/world.sdf"
 
@@ -127,9 +131,19 @@ start fresh_openvins env SHIELD_ZUPT_BOOTSTRAP_ONLY="$fresh_env" ros2 launch "$P
 fresh_pid=${pids[-1]}
 printf '{"prior_pid":%s,"fresh_pid":%s,"prior_group_stopped":true,"motion_authorized":false}\n' \
   "$prior_pid" "$fresh_pid" > "$out/epoch_processes.json"
-start fresh_evidence /usr/bin/python3 -m shield_vio.ros2.vio_epoch_evidence --output "$out/fresh_vio.csv" --duration 90
+start fresh_evidence /usr/bin/python3 -m shield_vio.ros2.vio_epoch_evidence --output "$out/fresh_vio.csv" --duration "$fresh_duration"
 fresh_evidence_pid=${pids[-1]}
 /usr/bin/python3 -m shield_vio.ros2.sim_handoff_motion --graph "$src/slam/optimized_graph.csv" --trial "$out" "${motion_args[@]}"
+planner_status=0
+if [[ "$replan" == --replan ]]; then
+  if python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["status"]!="completed")' "$out/motion_receipt.json"; then
+    /usr/bin/python3 -m scripts.configure_probe_planner --template "$src/nav2.yaml" --output "$out/planner.yaml"
+    start planner ros2 run nav2_planner planner_server --ros-args --params-file "$out/planner.yaml"
+    SHIELD_TF_PROBE=1 /usr/bin/python3 -m shield_vio.ros2.runtime_tf_planner_probe --graph "$src/slam/optimized_graph.csv" --trial "$out" --after-motion || planner_status=$?
+  else
+    planner_status=1
+  fi
+fi
 wait "$fresh_evidence_pid"
 wait "$map_evidence_pid"
 cleanup
@@ -140,4 +154,11 @@ from pathlib import Path
 src,out=map(Path,sys.argv[1:])
 assert hashlib.sha256((src/"map.db").read_bytes()).hexdigest()==json.loads((out/"receipt.json").read_text())["source_map_sha256"]
 PY
-/usr/bin/python3 -m scripts.evaluate_moving_vio_handoff --source "$src" --trial "$out"
+moving_status=0
+/usr/bin/python3 -m scripts.evaluate_moving_vio_handoff --source "$src" --trial "$out" || moving_status=$?
+
+if [[ "$replan" == --replan ]]; then
+  /usr/bin/python3 -m scripts.evaluate_post_motion_replan --trial "$out"
+  exit "$((moving_status || planner_status))"
+fi
+exit "$moving_status"

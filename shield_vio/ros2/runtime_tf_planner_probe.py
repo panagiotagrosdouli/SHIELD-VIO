@@ -49,6 +49,27 @@ def path_metrics(path,start,target):
     return {'poses':len(points),'start_error_m':start_error,'endpoint_error_m':end_error,'path_length_m':length},points
 
 
+def post_motion_gate(receipt,commands,graph,events,maps,prior,fresh,now):
+    """Require the completed bounded drive and its original frozen alignment."""
+    if receipt.get('status')!='completed' or not receipt.get('simulation_only'):
+        return None
+    start,stop=receipt['start_ns'],receipt['stop_ns']
+    if not 4.9e9<=stop-start<=5.5e9 or now<=stop:
+        return None
+    if not commands or not any(r['reason']=='completed' and float(r['linear_x'])==0 and stamp(r)==stop for r in commands):
+        return None
+    if any(float(r['linear_x'])!=0 and stamp(r)>=stop for r in commands):
+        return None
+    prefix=lambda seq:[r for r in seq if stamp(r)<start]
+    pre=gate(graph,prefix(events),prefix(maps),prior,prefix(fresh))
+    current=gate(graph,events,maps,prior,fresh)
+    if pre is None or current is None or current['last_pair_ns']<=stop:
+        return None
+    if any(g['anchor_ns']!=receipt['anchor_ns'] or g['map_from_vio']!=receipt['map_from_vio'] for g in (pre,current)):
+        return None
+    return current
+
+
 def main():
     import rclpy
     from rclpy.action import ActionClient
@@ -63,14 +84,18 @@ def main():
     from tf2_ros import TransformBroadcaster, Buffer, TransformListener, TransformException
     from rclpy.time import Time
     p=argparse.ArgumentParser(description=__doc__); p.add_argument('--graph',type=Path,required=True); p.add_argument('--trial',type=Path,required=True)
+    p.add_argument('--after-motion',action='store_true')
     a=p.parse_args(); t=a.trial
-    if os.environ.get('ROS_DOMAIN_ID')!='91' or os.environ.get('SHIELD_TF_PROBE')!='1': raise SystemExit('isolated simulator only')
+    if os.environ.get('ROS_DOMAIN_ID')!=('90' if a.after_motion else '91') or os.environ.get('SHIELD_TF_PROBE')!='1': raise SystemExit('isolated simulator only')
+    if a.after_motion and os.environ.get('SHIELD_SIM_HANDOFF')!='1': raise SystemExit('isolated moving simulator only')
+    motion=json.loads((t/'motion_receipt.json').read_text()) if a.after_motion else None
+    commands=rows(t/'motion_commands.csv') if a.after_motion else []
     graph=rows(a.graph); prior=rows(t/'prior_vio.csv')
     rclpy.init(); node=rclpy.create_node('shield_recovery_tf_probe',parameter_overrides=[Parameter('use_sim_time',value=True)])
     broadcaster=TransformBroadcaster(node); buffer=Buffer()
     _listener=TransformListener(buffer,node)  # Keep the TF listener alive for the lifetime of the node.
     grid=None; transfer=None; last=-1; latest=None; count=0; invalid=False; last_wall=0.; base='shield_probe_base'; odom='shield_probe_odom'
-    report={'passed':False,'motion_authorized':False,'truth_used':False,'plans':[],'private_frames':[odom,base]}
+    report={'passed':False,'motion_authorized':False,'truth_used':False,'plans':[],'private_frames':[odom,base],'after_motion':a.after_motion}
     def grid_cb(m):
         nonlocal grid
         if m.header.frame_id=='map': grid=m
@@ -108,7 +133,7 @@ def main():
         try:
             now=node.get_clock().now().nanoseconds
             fresh=[r for r in rows(t/'fresh_vio.csv') if stamp(r)<now]; maps=[r for r in rows(t/'poses.csv') if stamp(r)<now]; events=[r for r in rows(t/'events.csv') if stamp(r)<now]
-            g=gate(graph,events,maps,prior,fresh)
+            g=post_motion_gate(motion,commands,graph,events,maps,prior,fresh,now) if a.after_motion else gate(graph,events,maps,prior,fresh)
             if g is None or now-g['last_pair_ns']>2e9 or now-stamp(fresh[-1])>5e8: return False
             pre=[r for r in maps if r['frame_id']=='map' and 0<=stamp(prior[-1])-stamp(r)<=1_500_000_000]
             mp=next((r for r in maps if stamp(r)==g['anchor_ns'] and r['frame_id']=='map'),None); anchor=nearest(fresh,g['anchor_ns'])
@@ -116,6 +141,7 @@ def main():
             d,angle=distance(planar(pre[-1]),planar(mp))
             if d>.1 or angle>math.radians(5): return False
             transfer=EpochTransfer.from_estimates(stamp(prior[-1]),planar(prior[-1]),stamp(anchor),planar(anchor),g['map_from_vio'])
+            if a.after_motion: report.update(motion_stop_ns=motion['stop_ns'],frozen_map_from_vio=g['map_from_vio'])
             report.update(anchor_ns=transfer.anchor_stamp,prior_last_ns=transfer.previous_stamp,odom_from_fresh=transfer.odom_from_fresh,map_from_odom=transfer.map_from_odom,independent_seam_m=d,independent_seam_yaw_deg=math.degrees(angle))
             return True
         except (OSError,ValueError,TypeError,KeyError): return False
@@ -152,7 +178,7 @@ def main():
         report['goal_map']=target
         for plan_index in range(2):
             if not tf_ready(): raise RuntimeError('TF stale before planning')
-            start_pose=tuple(latest)
+            start_pose=tuple(latest); request_ns=node.get_clock().now().nanoseconds
             goal=ComputePathToPose.Goal(); goal.use_start=False; goal.goal=PoseStamped(); goal.goal.header.frame_id='map'; goal.goal.header.stamp=node.get_clock().now().to_msg()
             goal.goal.pose.position.x,goal.goal.pose.position.y=target[:2]; goal.goal.pose.orientation.z=math.sin(target[2]/2); goal.goal.pose.orientation.w=math.cos(target[2]/2)
             f=planner.send_goal_async(goal)
@@ -165,7 +191,7 @@ def main():
             if not tf_ready(): raise RuntimeError('TF check failed after plan')
             with (t/f'nav2_path_{plan_index+1}.csv').open('x',newline='') as stream:
                 writer=csv.writer(stream); writer.writerow(['x_m','y_m']); writer.writerows(points)
-            report['plans'].append(metrics|{'start_map':start_pose,'goal_id':bytes(handle.goal_id.uuid).hex()})
+            report['plans'].append(metrics|{'start_map':start_pose,'goal_id':bytes(handle.goal_id.uuid).hex(),'request_ns':request_ns,'result_ns':node.get_clock().now().nanoseconds})
         report['passed']=len({p['goal_id'] for p in report['plans']})==2
     except (RuntimeError,ValueError,TypeError,AttributeError) as exc: report['reason']=str(exc)
     finally:
