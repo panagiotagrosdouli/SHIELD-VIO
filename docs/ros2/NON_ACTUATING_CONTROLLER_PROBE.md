@@ -23,3 +23,12 @@ tracking, or test recovery from a moving active Nav2 goal. It checks the
 controller/action integration without enabling the actuator path. The
 new runtime configuration and provisional command bounds must be verified
 against the actual Jazzy run; unit tests do not establish runtime success.
+
+## Observed Jazzy result
+
+[Run 50634347540](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/50634347540)
+completed successfully. Near reported controller_probe_passed=true and
+62 live TF samples. The three stationary scenarios passed with two real
+planner actions each: near 0.5404 m, far 0.6834 m and turned 0.5724 m
+path lengths; endpoint error was zero for all six paths. The near controller
+remained non-actuating; this is not closed-loop path-tracking evidence.

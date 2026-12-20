@@ -1,0 +1,49 @@
+name: Archived Gazebo mission command consistency
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/evaluate_mission_command_consistency.py
+      - tests/test_mission_command_consistency.py
+      - .github/workflows/mission-command-consistency.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  command-consistency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {case: reference, run: '50597154343', revision: a0785283c312fbddc0f8cb027b699b97aa332124}
+          - {case: cancelled, run: '50634817190', revision: 822c5d59edb3a8646695168d26cd5c81cf76e940}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p test_mission_command_consistency.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: live-vio-nav2-mission-evidence-1729
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: trial
+      - name: Evaluate timestamp-aligned command and odometry windows
+        run: |
+          set -euo pipefail
+          mapfile -t roots < <(find trial -name repository-revision.txt -print)
+          test "${#roots[@]}" = 1
+          test "$(cat "${roots[0]}")" = "${{ matrix.revision }}"
+          python -m scripts.evaluate_mission_command_consistency --root "$(dirname "${roots[0]}")" --output results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mission-command-consistency-${{ matrix.case }}
+          path: results/
+          if-no-files-found: error
+          retention-days: 30
