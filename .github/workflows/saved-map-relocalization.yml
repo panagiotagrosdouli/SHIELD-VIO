@@ -1,0 +1,58 @@
+name: Real Gazebo saved-map relocalization
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/saved-map-relocalization.yml'
+      - 'scripts/run_saved_map_relocalization.sh'
+      - 'scripts/evaluate_saved_map_relocalization.py'
+      - 'shield_vio/ros2/relocalization_evidence.py'
+      - 'tests/test_saved_map_relocalization.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  relocalization:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install real ROS and Gazebo runtime
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git python3-numpy python3-opencv ros-jazzy-rtabmap-ros ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge libegl-mesa0 libgl1-mesa-dri
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50597154343
+          github-token: ${{ github.token }}
+          name: live-vio-nav2-mission-evidence-1729
+          path: source-map
+      - name: Verify source provenance and run unit tests
+        run: |
+          python3 -m unittest discover -s tests -p test_saved_map_relocalization.py
+          bash -n scripts/run_saved_map_relocalization.sh
+          map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
+          test "$(cat "$map_root/repository-revision.txt")" = a0785283c312fbddc0f8cb027b699b97aa332124
+          python3 - "$map_root/comparison.json" <<'PY'
+          import json,sys
+          c=json.load(open(sys.argv[1]))["cases"]["clean_baseline"]
+          assert c["mission_complete"] and c["database_audit"]["database_integrity_ok"]
+          PY
+      - name: Real stationary relocalization at unknown displaced spawn
+        run: |
+          map_root="$(find source-map -name repository-revision.txt -print -quit | xargs dirname)"
+          bash scripts/run_saved_map_relocalization.sh "$map_root/clean_baseline" results/saved-map-relocalization
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: saved-map-relocalization-evidence
+          path: results/saved-map-relocalization/
+          if-no-files-found: warn
+          retention-days: 30
