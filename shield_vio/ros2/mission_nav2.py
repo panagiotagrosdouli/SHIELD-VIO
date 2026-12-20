@@ -8,11 +8,46 @@ from pathlib import Path
 from shield_vio.ros2.simulation_profiles import SCENES, goal_route
 
 
+def _startup_inputs_ready(readiness):
+    """Only real estimated map/TF and a running simulation can enable Nav2."""
+    return bool(readiness["map_ready"] and readiness["tf"] and readiness["odom_tf"]
+                and readiness["clock_ns"] > 0 and readiness["fault_relay"] > 0)
+
+
+class _ManagedStartup:
+    """Issue a single non-blocking STARTUP request; never retry a partial bringup."""
+
+    def __init__(self):
+        self.future = None
+        self.status = "waiting_for_inputs"
+
+    def step(self, inputs_ready, client, request):
+        if self.status == "succeeded":
+            return True
+        if self.future is None:
+            if not inputs_ready or not client.service_is_ready():
+                return False
+            self.future = client.call_async(request)
+            self.status = "requested"
+            return False
+        if not self.future.done():
+            return False
+        try:
+            if not self.future.result().success:
+                raise RuntimeError("Nav2 lifecycle manager rejected STARTUP")
+        except Exception:
+            self.status = "failed"
+            raise
+        self.status = "succeeded"
+        return True
+
+
 def main():
     import rclpy
     from action_msgs.msg import GoalStatus
     from geometry_msgs.msg import PoseStamped
     from nav2_msgs.action import NavigateToPose
+    from nav2_msgs.srv import ManageLifecycleNodes
     from nav_msgs.msg import OccupancyGrid
     from rclpy.action import ActionClient
     from rclpy.qos import QoSProfile, DurabilityPolicy
@@ -30,6 +65,8 @@ def main():
     p.add_argument("--scene", choices=SCENES, default="lab")
     p.add_argument("--interactive", action="store_true", help="announce readiness, never send goals")
     p.add_argument("--smoke", action="store_true", help="one short goal in an existing interactive session")
+    p.add_argument("--manage-startup", action="store_true",
+                   help="start our private Nav2 lifecycle manager after estimated map/TF readiness")
     args = p.parse_args()
     if args.deadline is None:
         args.deadline = (90. if args.smoke else 360.) if args.scene == "indoor" else 240.
@@ -49,6 +86,11 @@ def main():
                        "behavior_server", "velocity_smoother", "collision_monitor")
     lifecycle = {name: node.create_client(GetState, f"/{name}/get_state")
                  for name in lifecycle_names}
+    manager = (node.create_client(ManageLifecycleNodes, "/lifecycle_manager_navigation/manage_nodes")
+               if args.manage_startup else None)
+    startup = _ManagedStartup() if manager is not None else None
+    startup_request = ManageLifecycleNodes.Request()
+    startup_request.command = ManageLifecycleNodes.Request.STARTUP
     pending, checked, lifecycle_states = {}, {}, {}
     last_request = {}
     start_pub = node.create_publisher(UInt64, "/mission/start_ns", 10)
@@ -86,6 +128,32 @@ def main():
     def ready():
         nonlocal origin
         wall = time.monotonic()
+        last_readiness.update(map_ready=map_ready, action_server=client.server_is_ready(),
+                              clock_ns=now(), fault_relay=start_pub.get_subscription_count(),
+                              tf=False, odom_tf=False, lifecycle_active=False,
+                              lifecycle_states=lifecycle_states.copy(),
+                              lifecycle_services={n: c.service_is_ready() for n, c in lifecycle.items()})
+        # The local costmap needs odom->base_link, the global costmap map->base_link.
+        # Neither transform may be supplied by simulator truth.
+        for frame, key in (("odom", "odom_tf"), ("map", "tf")):
+            try:
+                transform = buffer.lookup_transform(frame, "base_link", Time()).transform
+                last_readiness[key] = True
+                last_readiness.pop(key + "_error", None)
+                if frame == "map":
+                    origin = transform
+            except TransformException as exc:
+                last_readiness[key + "_error"] = str(exc)
+        inputs_ready = _startup_inputs_ready(last_readiness)
+        if startup is not None:
+            last_readiness["lifecycle_manager_service"] = manager.service_is_ready()
+            try:
+                # Do not compete for get_state callbacks while lifecycle transitions run.
+                active = startup.step(inputs_ready, manager, startup_request)
+            finally:
+                last_readiness["lifecycle_startup"] = startup.status
+            if not active:
+                return False
         for name, service in lifecycle.items():
             future = pending.get(name)
             if future is not None and future.done():
@@ -106,23 +174,13 @@ def main():
         active_fresh = all(lifecycle_states.get(name) == State.PRIMARY_STATE_ACTIVE
                            and wall-checked.get(name, -float("inf")) < 8.
                            for name in lifecycle_names)
-        last_readiness.update(map_ready=map_ready, action_server=client.server_is_ready(),
-                              clock_ns=now(), fault_relay=start_pub.get_subscription_count(), tf=False,
-                              lifecycle_active=active_fresh,
-                              lifecycle_states=lifecycle_states.copy(),
-                              lifecycle_services={n: c.service_is_ready() for n, c in lifecycle.items()})
-        # Diagnose TF independently; a false lifecycle probe must not hide a valid transform.
-        try:
-            origin = buffer.lookup_transform("map", "base_link", Time()).transform
-            last_readiness["tf"] = True
-        except TransformException as exc:
-            last_readiness["tf_error"] = str(exc)
-        return bool(map_ready and active_fresh and last_readiness["action_server"]
-                    and now() > 0 and last_readiness["fault_relay"] > 0 and last_readiness["tf"])
+        last_readiness.update(lifecycle_active=active_fresh,
+                              lifecycle_states=lifecycle_states.copy())
+        return bool(inputs_ready and active_fresh and last_readiness["action_server"])
 
     try:
         if not spin_until(ready, time.monotonic()+180):
-            raise RuntimeError("no initialized VIO/map/Nav2 action within startup window")
+            raise RuntimeError("no initialized VIO/map/fully active Nav2 within startup window")
         q = origin.rotation
         yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
         x0, y0 = origin.translation.x, origin.translation.y
