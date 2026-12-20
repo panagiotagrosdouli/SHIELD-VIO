@@ -103,7 +103,8 @@ fi
 start stereo_bridge /usr/bin/python3 -m shield_vio.ros2.gazebo_stereo_bridge --world "$out/world.sdf" --imu-origin
 start faults /usr/bin/python3 -m shield_vio.ros2.mission_fault_relay --condition "$condition" --output "$out/faults.csv" --scene "$scene" --fault-profile "$fault_profile" --obstacle "$obstacle"
 supervisor_args=()
-if [[ "$interactive" == true ]]; then supervisor_args=(--operator-controls); fi
+if [[ "$interactive" == true ]]; then supervisor_args+=(--operator-controls); fi
+if [[ "${SHIELD_LIVE_ODOM_GUARD:-0}" == 1 ]]; then supervisor_args+=(--odom-divergence-guard); fi
 start supervisor /usr/bin/python3 -m shield_vio.ros2.mission_supervisor --mode "$mode" --output "$out/commands.csv" "${supervisor_args[@]}"
 supervisor=${pids[-1]}
 start evidence /usr/bin/python3 -m shield_vio.ros2.slam_evidence --output "$out/slam" --odom-topic /mission/odom --grid-topic /map --min-nodes 3 --duration "$([[ "$interactive" == true ]] && echo 28800 || echo 1800)"

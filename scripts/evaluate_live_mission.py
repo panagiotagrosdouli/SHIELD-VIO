@@ -79,6 +79,9 @@ def evaluate(root, *, frontend="openvins"):
         if start<=t<=end:
             series[t]=row
     times=sorted(series)
+    divergence_logged = any("odom_guard_latched" in r for r in series.values())
+    divergence_enabled = any(r.get("odom_guard_enabled") == "1" for r in series.values())
+    divergence_stamps = [t for t,r in series.items() if r.get("odom_guard_latched") == "1"]
     supported=unsafe=motion=unknown=held=0.
     squared=[]
     for t,next_t in zip(times,times[1:]):
@@ -89,7 +92,7 @@ def evaluate(root, *, frontend="openvins"):
         row=series[t]
         moving=abs(float(row["applied_v"]))>.01 or abs(float(row["applied_w"]))>.02
         motion+=dt*moving
-        held+=dt*(row["state"] in ("HOLD_RELOCALIZE","RECOVERY_DWELL"))
+        held+=dt*(row["state"] in ("HOLD_RELOCALIZE","RECOVERY_DWELL","HOLD_DIVERGENCE"))
         i,j=nearest(ot,t),nearest(tt,t)
         if i is None or j is None:
             unknown+=dt
@@ -109,6 +112,9 @@ def evaluate(root, *, frontend="openvins"):
                   "mission_sim_seconds":total,"supported_seconds":supported,
                   "unobserved_seconds":max(0.,total-supported),"motion_command_seconds":motion,
                   "held_seconds":held,"observed_unsafe_motion_seconds":unsafe,
+                  "experimental_odom_guard_enabled":divergence_enabled,
+                  "odom_divergence_observed":bool(divergence_stamps) if divergence_logged else None,
+                  "first_odom_divergence_sim_s":(min(divergence_stamps)-start)/1e9 if divergence_stamps else None,
                   "unsafe_error_threshold_m":.5,"initial_aligned_odom_rmse_m":
                   float(np.sqrt(np.mean(squared))) if squared else None,
                   "faulted_camera_messages":sum(x["applied_fault"]=="camera_blackout" for x in fault_rows),

@@ -37,6 +37,10 @@ on:
       - 'scripts/install_live_simulation.sh'
   workflow_dispatch:
     inputs:
+      odom_guard:
+        description: Enable experimental SHIELD odometry divergence latch (false reproduces legacy policy)
+        type: boolean
+        default: true
       repeat_seeds:
         description: Run all three preregistered appearance seeds (12 mission arms)
         type: boolean
@@ -60,6 +64,7 @@ jobs:
       run:
         shell: bash
     env:
+      SHIELD_LIVE_ODOM_GUARD: ${{ github.event_name != 'workflow_dispatch' && '1' || (inputs.odom_guard && '1' || '0') }}
       SHIELD_MISSION_SEED: ${{ matrix.seed }}
       OPENVINS_REVISION: 69488123ed9362dd44b6f28e7f4680abbff1442b
     steps:
