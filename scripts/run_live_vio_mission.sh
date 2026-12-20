@@ -103,7 +103,9 @@ if [[ "$frontend" == openvins ]]; then
   start openvins ros2 launch "$launch_root/live_openvins.launch.py" \
     config:="$out/openvins/config/estimator_config.yaml"
   openvins=${pids[-1]}
-  start vio_adapter /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter --output "$out/vio_adapter.json"
+  continuity_file="$out/odom_continuity.json"
+  start vio_adapter /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter \
+    --output "$out/vio_adapter.json" --continuity-file "$continuity_file"
   vio_adapter=${pids[-1]}
 fi
 start stereo_bridge /usr/bin/python3 -m shield_vio.ros2.gazebo_stereo_bridge --world "$out/world.sdf" --imu-origin
@@ -181,7 +183,8 @@ if [[ "${SHIELD_IN_MISSION_RECOVERY:-0}" == 1 ]]; then
       config:="$out/openvins/config/estimator_config.yaml" > "$out/recovery_openvins.log" 2>&1 &
     fresh_openvins=$!
     setsid /usr/bin/python3 -m shield_vio.ros2.live_openvins_adapter \
-      --output "$out/recovery_vio_adapter.json" > "$out/recovery_vio_adapter.log" 2>&1 &
+      --output "$out/recovery_vio_adapter.json" --continuity-file "$continuity_file" \
+      > "$out/recovery_vio_adapter.log" 2>&1 &
     fresh_adapter=$!
     printf '%s\n%s\n' "$fresh_openvins" "$fresh_adapter" > "$recovery_pids_file"
     printf '{"epoch":%s,"restart_at_s":%s,"old_openvins_pid":%s,"old_adapter_pid":%s,"fresh_openvins_pid":%s,"fresh_adapter_pid":%s}\n' \
