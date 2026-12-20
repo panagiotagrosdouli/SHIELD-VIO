@@ -24,19 +24,31 @@ def _goal_interlock_reason(supervisor_state):
 
 
 class _GoalStartupInterlock:
-    """Bounded, zero-command startup allowance; never forgive a real hold."""
+    """Bounded healthy zero-command pauses; never forgive a real hold.
+
+    WAIT_COMMAND and RECOVERY_DWELL apply zero velocity in the supervisor.
+    Allow these states briefly even after RUN, e.g. while Nav2 replans or
+    completes its action. A continuous pause shares one wall-clock budget;
+    switching between the two zero states cannot extend it.
+    """
     def __init__(self,started_wall,timeout_s=10.):
-        self.deadline=started_wall+timeout_s
-        self.permitted_seen=False
+        if not math.isfinite(started_wall) or not math.isfinite(timeout_s) or timeout_s<=0:
+            raise ValueError('invalid zero-command budget')
+        self.timeout_s=timeout_s
+        self.pause_deadline=started_wall+timeout_s
 
     def reason(self,state,wall,state_wall):
         if not math.isfinite(wall) or not 0<=wall-state_wall<=1.:
             return 'stale supervisor state'
         if state in _MOTION_PERMITTED_STATES:
-            self.permitted_seen=True
+            self.pause_deadline=None
             return None
-        if not self.permitted_seen and wall<self.deadline and state in ('WAIT_COMMAND','RECOVERY_DWELL'):
-            return None
+        if state in ('WAIT_COMMAND','RECOVERY_DWELL'):
+            if self.pause_deadline is None:
+                self.pause_deadline=wall+self.timeout_s
+            if wall<self.pause_deadline:
+                return None
+            return f'healthily stopped supervisor state {state!r} exceeded pause budget'
         return _goal_interlock_reason(state) or 'unconfirmed supervisor state'
 
 
@@ -315,14 +327,15 @@ def main():
                 startup_interlock=_GoalStartupInterlock(time.monotonic())
                 while (rclpy.ok() and not done.done() and time.monotonic() < wall_end
                        and now() < sim_end):
-                    reason = startup_interlock.reason(state,time.monotonic(),state_wall)
+                    observed_state = state
+                    reason = startup_interlock.reason(observed_state,time.monotonic(),state_wall)
                     if reason is not None:
                         cancellation = cancel_active(active, done)
                         entry.update(status="cancelled_by_supervisor" if cancellation["cancel_confirmed"] else "cancel_not_confirmed",
-                                     supervisor_state=state, interlock_reason=reason, end_ns=now(),
+                                     supervisor_state=observed_state, interlock_reason=reason, end_ns=now(),
                                      cancellation=cancellation)
                         result.update(recovery_required=True, recovery_reason=reason,
-                                      recovery_supervisor_state=state, error=reason,
+                                      recovery_supervisor_state=observed_state, error=reason,
                                       recovery_cancel_confirmed=cancellation["cancel_confirmed"])
                         if cancellation["terminal_confirmed"]:
                             active = None

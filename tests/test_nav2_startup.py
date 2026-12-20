@@ -109,13 +109,36 @@ class TestCancellationEvidence(unittest.TestCase):
 
 
 class TestGoalStartupInterlock(unittest.TestCase):
-    def test_wait_and_dwell_only_before_initial_permission(self):
+    def test_wait_and_dwell_before_and_after_permission(self):
         from shield_vio.ros2.mission_nav2 import _GoalStartupInterlock
         gate=_GoalStartupInterlock(1.)
         self.assertIsNone(gate.reason('WAIT_COMMAND',2.,2.))
         self.assertIsNone(gate.reason('RECOVERY_DWELL',3.,3.))
         self.assertIsNone(gate.reason('RUN',4.,4.))
-        self.assertIsNotNone(gate.reason('WAIT_COMMAND',5.,5.))
+        self.assertIsNone(gate.reason('WAIT_COMMAND',5.,5.))
+        self.assertIsNone(gate.reason('RECOVERY_DWELL',14.,14.))
+        self.assertIsNotNone(gate.reason('WAIT_COMMAND',15.,15.))
+
+    def test_motion_between_pauses_resets_budget_not_real_holds(self):
+        from shield_vio.ros2.mission_nav2 import _GoalStartupInterlock
+        gate=_GoalStartupInterlock(1.)
+        self.assertIsNone(gate.reason('RUN',2.,2.))
+        self.assertIsNone(gate.reason('WAIT_COMMAND',3.,3.))
+        self.assertIsNone(gate.reason('SLOW',12.,12.))
+        self.assertIsNone(gate.reason('WAIT_COMMAND',13.,13.))
+        self.assertIsNotNone(gate.reason('HOLD_RELOCALIZE',14.,14.))
+        self.assertIsNotNone(gate.reason('WAIT_COMMAND',16.,14.))
+        self.assertIsNotNone(gate.reason('INDEPENDENT_STOP',17.,17.))
+
+    def test_transient_command_gap_replay(self):
+        from shield_vio.ros2.mission_nav2 import _GoalStartupInterlock
+        # Observed transition shape in real clean_baseline mission archive:
+        # RUN -> brief missing command -> RUN. No motion is permitted in the gap.
+        gate=_GoalStartupInterlock(0.)
+        for t,state in ((0.,'WAIT_COMMAND'),(.121,'RUN'),(5.160,'WAIT_COMMAND'),
+                        (5.195,'RUN')):
+            self.assertIsNone(gate.reason(state,t,t))
+        self.assertIsNotNone(gate.reason('INDEPENDENT_STOP',5.4,5.4))
 
     def test_real_hold_stale_and_timeout_not_excused(self):
         from shield_vio.ros2.mission_nav2 import _GoalStartupInterlock
