@@ -23,25 +23,29 @@
   <strong>English</strong> · <a href="README_GR.md">Ελληνικά</a>
 </p>
 
-## Live ROS 2 simulation videos
+## Verified ROS 2 / Gazebo / SLAM recording
 
-**Verified autonomous stereo-SLAM smoke (2026-12-14):** Nav2 completed a 1 m requested goal; independent Gazebo truth measured 0.921 m displacement, with 11 graph nodes and 460 moving command samples. [Passing CI run](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045) · [original video artifact](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045/artifacts/16738289957).
+This is a repository-hosted copy of a real GitHub Actions capture from Gazebo Harmonic, ROS 2 Jazzy, RViz2, RTAB-Map and Nav2. It is not generated footage.
 
-[![Actual successful autonomous navigation](https://raw.githubusercontent.com/panagiotagrosdouli/SHIELD-VIO/simulation-media/ros2-autonomous-preview.gif)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-autonomous.mp4)
+<video controls width="100%" src="https://raw.githubusercontent.com/panagiotagrosdouli/SHIELD-VIO/simulation-media/ros2-gazebo-slam-real.mp4">
+  Your browser does not support embedded video. [Open the MP4 directly](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-gazebo-slam-real.mp4).
+</video>
 
-[Full successful navigation MP4](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-autonomous.mp4). This is a stereo-only engineering smoke, not proof of OpenVINS accuracy or protection efficacy.
+[Open the real ROS 2/Gazebo/SLAM MP4 directly](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-gazebo-slam-real.mp4) · [18-second preview](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-gazebo-slam-real-preview.mp4)
 
-Real EuRoC MH_02_easy diagnostic artifact [16738996957](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49262083975/artifacts/16738996957) contains an intact RTAB-Map database with 150 stored nodes and 20 global loop constraints; optimized trajectory export failed. See [exploratory mission validation plan](docs/ros2/EXPLORATORY_MISSION_VALIDATION.md).
+### Run provenance and measured evidence
 
-Actual screen recordings from Gazebo Harmonic, ROS 2 Jazzy, RViz2 and the SHIELD control panel. These are diagnostic runs, not generated animations or validated autonomous navigation.
+- **GitHub Actions run:** [49264479045](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045)
+- **Recording job:** [156885880491](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045/job/156885880491)
+- **Artifact:** [ros2-live-simulation-video](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045/artifacts/17452126814)
+- **Original capture:** 53.5 s, 1920×1080 MP4; the repository copy is a compressed 640×360 presentation copy of that capture.
+- **Observed ground-truth displacement:** 0.7677 m
+- **Moving command samples:** 376
+- **SLAM graph nodes:** 9
+- **Mapping:** observed; no loop closure was reported.
+- **Frontend:** stereo; this run is not an OpenVINS accuracy benchmark.
 
-| Live simulator and SLAM map | Nav2 goal and supervisor feedback |
-|---|---|
-| [![Actual Gazebo and RViz2 recording](https://raw.githubusercontent.com/panagiotagrosdouli/SHIELD-VIO/simulation-media/ros2-desktop-preview.gif)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-desktop.mp4) | [![Actual Nav2 goal recording](https://raw.githubusercontent.com/panagiotagrosdouli/SHIELD-VIO/simulation-media/ros2-nav2-preview.gif)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-nav2.mp4) |
-| [Full MP4 (3:20)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-desktop.mp4) · [original CI artifact](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49262797168/artifacts/16739391570) | [Full MP4 (4:09)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-nav2.mp4) · [original CI artifact](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49263764641/artifacts/16740735232) |
-
-The first run timed out during readiness; the second reached active Nav2 and sent a goal, but recorded no displacement and did not complete navigation. The GIFs are short excerpts of the original MP4 recordings. [Media publication workflow](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/workflows/publish-simulation-media.yml) stores the recordings independently of expiring Actions artifacts. [Native ROS 2 launch instructions](shield_vio/ros2/README.md).
-
+The run passed the engineering navigation gate (goal completed, applied motion, multiple map nodes), but it is **exploratory evidence**, not confirmatory VIO accuracy or protective-utility evidence. The artifact contains the MP4, Gazebo/RViz2 logs, Nav2 logs, RTAB-Map database, trajectories and ground-truth telemetry.
 
 <p align="center">
   <img src="assets/readme/shield_vio_research_overview.svg" alt="SHIELD-VIO research architecture" width="100%" />
