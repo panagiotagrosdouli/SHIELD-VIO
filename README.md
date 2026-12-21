@@ -37,7 +37,7 @@ This is a repository-hosted copy of a real GitHub Actions capture from Gazebo Ha
 
 - **GitHub Actions run:** [49264479045](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045)
 - **Recording job:** [156885880491](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045/job/156885880491)
-- **Artifact:** [ros2-live-simulation-video](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045/artifacts/17452126814)
+- **Artifact:** [ros2-live-simulation-video](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045/artifacts/17452126814) · [provenance metadata](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-gazebo-slam-real-metadata.json)
 - **Original capture:** 53.5 s, 1920×1080 MP4; the repository copy is a compressed 640×360 presentation copy of that capture.
 - **Observed ground-truth displacement:** 0.7677 m
 - **Moving command samples:** 376
