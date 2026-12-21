@@ -25,8 +25,6 @@
 
 ## Live ROS 2 simulation videos
 
-[![Real ROS 2 Gazebo SLAM recording](https://raw.githubusercontent.com/panagiotagrosdouli/SHIELD-VIO/simulation-media/ros2-gazebo-slam-real-preview.mp4)](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-gazebo-slam-real.mp4)
-
 [Real ROS 2 Gazebo SLAM MP4](https://github.com/panagiotagrosdouli/SHIELD-VIO/blob/simulation-media/ros2-gazebo-slam-real.mp4).
 
 **Verified autonomous stereo-SLAM smoke (2026-12-14):** Nav2 completed a 1 m requested goal; independent Gazebo truth measured 0.921 m displacement, with 11 graph nodes and 460 moving command samples. [Passing CI run](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045) · [original video artifact](https://github.com/panagiotagrosdouli/SHIELD-VIO/actions/runs/49264479045/artifacts/16738289957).
