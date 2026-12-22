@@ -19,14 +19,21 @@ def main():
     node = Node("shield_tf_ownership_probe")
     seen = set()
     samples = 0
+    missing_gid = 0
+    metadata_keys = set()
 
     def callback(topic):
         def receive(msg, info):
-            nonlocal samples
+            nonlocal samples, missing_gid
             for transform in msg.transforms:
                 if transform.header.frame_id == "map" and transform.child_frame_id == "odom":
                     samples += 1
-                    seen.add((topic, bytes(info['publisher_gid']).hex()))
+                    metadata_keys.update(info.keys())
+                    gid = info.get('publisher_gid')
+                    if not gid or not any(gid):
+                        missing_gid += 1
+                    else:
+                        seen.add((topic, bytes(gid).hex()))
         return receive
 
     subscriptions = []
@@ -48,7 +55,9 @@ def main():
                     for topic, gid in sorted(seen)]
         print(json.dumps({"diagnostic_only": True, "motion_authorized": False,
                           "samples": samples, "observed_publishers": observed,
-                          "single_observed_dynamic_owner": len(observed) == 1
+                          "missing_gid_samples": missing_gid,
+                          "metadata_keys": sorted(metadata_keys),
+                          "single_observed_dynamic_owner": missing_gid == 0 and len(observed) == 1
                           and observed[0]["topic"] == "/tf"
                           and observed[0]["node"] is not None,
                           "note": "Finite observation cannot prove exclusive future ownership."}, indent=2))
