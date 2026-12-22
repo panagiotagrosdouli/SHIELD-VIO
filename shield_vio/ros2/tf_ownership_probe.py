@@ -26,7 +26,7 @@ def main():
             for transform in msg.transforms:
                 if transform.header.frame_id == "map" and transform.child_frame_id == "odom":
                     samples += 1
-                    seen.add((topic, bytes(info.publisher_gid).hex()))
+                    seen.add((topic, bytes(info['publisher_gid']).hex()))
         return receive
 
     subscriptions = []
