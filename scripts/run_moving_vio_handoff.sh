@@ -186,6 +186,10 @@ if [[ "$replan" == --relocalize ]]; then
   printf '{"prior_pid":%s,"fresh_pid":%s,"prior_group_stopped":true,"motion_authorized":false,"fresh_source_copy":true,"source_map_sha256":"%s"}\n' \
     "$slam_pid" "$new_slam_pid" "$map_sha" > "$out/reacquired/process_receipt.json"
   wait "$new_evidence_pid"
+  if [[ -n "${SHIELD_NATIVE_TF_PROBE:-}" ]]; then
+    test -x "$SHIELD_NATIVE_TF_PROBE"
+    "$SHIELD_NATIVE_TF_PROBE" > "$out/reacquired/tf_ownership.json"
+  fi
 fi
 wait "$fresh_evidence_pid"
 if [[ "$replan" != --relocalize ]]; then wait "$map_evidence_pid"; fi
