@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(shield_native_tf_probe)
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(tf2_msgs REQUIRED)
+add_executable(tf_probe probe.cpp)
+target_compile_features(tf_probe PRIVATE cxx_std_17)
+ament_target_dependencies(tf_probe rclcpp tf2_msgs)
