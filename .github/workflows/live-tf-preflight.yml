@@ -1,0 +1,22 @@
+name: Live TF preflight
+on:
+  push:
+    branches: [research/live-tf-handoff-gate]
+  pull_request:
+    paths:
+      - 'shield_vio/ros2/live_tf_handoff.py'
+      - 'tests/test_live_tf_handoff.py'
+      - '.github/workflows/live-tf-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p test_live_tf_handoff.py -v
