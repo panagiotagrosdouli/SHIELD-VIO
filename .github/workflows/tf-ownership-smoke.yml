@@ -1,0 +1,74 @@
+name: TF ownership DDS smoke
+on:
+  push:
+    branches: [research/live-tf-handoff-gate]
+    paths:
+      - 'shield_vio/ros2/tf_ownership_probe.py'
+      - '.github/workflows/tf-ownership-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ros-jazzy-tf2-msgs
+      - name: Observe actual DDS publishers
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          export ROS_DOMAIN_ID=71
+          export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          cat >/tmp/tf_source.py <<'PY'
+          import sys
+          import rclpy
+          from geometry_msgs.msg import TransformStamped
+          from tf2_msgs.msg import TFMessage
+          rclpy.init()
+          node = rclpy.create_node(sys.argv[1])
+          pub = node.create_publisher(TFMessage, '/tf', 10)
+          def tick():
+              t = TransformStamped()
+              t.header.stamp = node.get_clock().now().to_msg()
+              t.header.frame_id = 'map'
+              t.child_frame_id = 'odom'
+              t.transform.rotation.w = 1.0
+              pub.publish(TFMessage(transforms=[t]))
+          timer = node.create_timer(.1, tick)
+          rclpy.spin(node)
+          PY
+          python3 /tmp/tf_source.py source_a &
+          a=$!
+          b=
+          trap 'kill "$a" ${b:+"$b"} 2>/dev/null || true' EXIT
+          sleep 3
+          python3 -m shield_vio.ros2.tf_ownership_probe --seconds 5 > single.json
+          python3 /tmp/tf_source.py source_b &
+          b=$!
+          sleep 3
+          python3 -m shield_vio.ros2.tf_ownership_probe --seconds 5 > duplicate.json
+          python3 - <<'PY'
+          import json
+          a=json.load(open('single.json'))
+          b=json.load(open('duplicate.json'))
+          assert a['single_observed_dynamic_owner'] is True, a
+          assert a['observed_publishers'][0]['node']=='/source_a', a
+          assert b['single_observed_dynamic_owner'] is False, b
+          assert len(b['observed_publishers'])==2, b
+          assert {p['node'] for p in b['observed_publishers']}=={'/source_a','/source_b'}, b
+          assert not a['motion_authorized'] and not b['motion_authorized']
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tf-ownership-receipts
+          path: '*.json'
