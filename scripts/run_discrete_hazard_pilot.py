@@ -50,7 +50,12 @@ def run(root,receipt,archived,output):
     if review["partial_fixture"] or review["distinct_runs"]!=54 or not review["minimum_review_checks_pass"] or review["test_partition_loaded"]:
         raise ValueError("development corpus gate failed")
     data=assemble(root)
-    tx,ty,tm,_=data["train"];cx,cy,cm,_=data["calibration"];vx,vy,vm,vparents=data["validation"]
+    tx,ty,tm,tparents=data["train"];cx,cy,cm,cparents=data["calibration"];vx,vy,vm,vparents=data["validation"]
+    parent_sets = [set(p) for p in (tparents, cparents, vparents)]
+    if any(parent_sets[i] & parent_sets[j] for i in range(3) for j in range(i+1, 3)):
+        raise ValueError("physical sequence leakage across partitions")
+    if not all(np.isfinite(x).all() for x in (tx, cx, vx)):
+        raise ValueError("nonfinite hazard features")
     tz,tr=hazard_targets(ty,tm);cz,cr=hazard_targets(cy,cm)
     # Fit scaling only on rows with known at-risk training outcomes.
     scaler=StandardScaler().fit(tx[tr.any(axis=1)])
@@ -73,6 +78,10 @@ def run(root,receipt,archived,output):
         raw.append(p);cal.append(calibrator.predict_proba(p))
         models.append({"horizon":h,"train_at_risk":int(tr[:,i].sum()),"train_events":int(tz[:,i].sum()),
             "cal_at_risk":int(cr[:,i].sum()),"cal_events":int(cz[:,i].sum()),
+            "train_positive_parents":len(set(tparents[tz[:,i]])),
+            "cal_positive_parents":len(set(cparents[cz[:,i]])),
+            "train_positive_window_fraction":float(tz[:,i].sum()/tr[:,i].sum()),
+            "cal_positive_window_fraction":float(cz[:,i].sum()/cr[:,i].sum()),
             "coef":model.coef_[0].tolist(),"intercept":float(model.intercept_[0]),"calibration":calibrator.to_dict()})
     predictions={"HAZARD-RAW":cumulative_risk(np.column_stack(raw)),
                  "HAZARD-PLATT":cumulative_risk(np.column_stack(cal)),**old,
@@ -83,7 +92,8 @@ def run(root,receipt,archived,output):
                 "violating_rows":int(np.any(np.diff(p,axis=1)<-1e-12,axis=1).sum())}
     result={"schema":"EXPLORATORY_DISCRETE_HAZARD_V1","features":list(FEATURES),"horizons_s":list(HORIZONS),
         "rows":len(y),"positive_counts":y.sum(axis=0).tolist(),"physical_validation_parents":len(set(parents)),
-        "models":models,"scaler":{"mean":scaler.mean_.tolist(),"scale":scaler.scale_.tolist()},
+        "models":models,"physical_parents_by_role":{role:sorted(p) for role,p in zip(("train","calibration","validation"),parent_sets,strict=True)},
+        "positive_counts_are_windows_not_independent_events":True,"scaler":{"mean":scaler.mean_.tolist(),"scale":scaler.scale_.tolist()},
         "validation":{k:metrics(p) for k,p in predictions.items()},
         "covariance_ap":[float(average_precision_score(y[:,i],vx[common,0])) for i in range(len(HORIZONS))],
         "confirmatory":False,"test_partition_loaded":False,"model_selection_authorized":False,
