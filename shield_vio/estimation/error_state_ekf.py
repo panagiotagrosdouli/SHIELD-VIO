@@ -104,7 +104,7 @@ class ErrorStateEKF:
         accel_bias_rw: float = 1e-4,
         gyro_bias_rw: float = 1e-5,
     ) -> None:
-        if dt_s <= 0:
+        if not np.isfinite(dt_s) or dt_s <= 0:
             raise ValueError("dt_s must be positive")
         state = self.state
         rotation = quat_to_rot(state.quaternion_wxyz)
@@ -119,14 +119,21 @@ class ErrorStateEKF:
         state.velocity_mps = state.velocity_mps + acceleration_world * dt_s
         state.quaternion_wxyz = rot_to_quat(rotation @ so3_exp(angular_velocity * dt_s))
 
+        from shield_vio.estimation.discrete_jacobian import right_jacobian
+
+        jr = right_jacobian(angular_velocity * dt_s)
         transition = np.eye(15)
         transition[0:3, 3:6] = np.eye(3) * dt_s
+        transition[0:3, 6:9] = -0.5 * rotation @ skew(acceleration) * dt_s**2
+        transition[0:3, 9:12] = -0.5 * rotation * dt_s**2
+        transition[6:9, 6:9] = so3_exp(-angular_velocity * dt_s)
         transition[3:6, 6:9] = -rotation @ skew(acceleration) * dt_s
         transition[3:6, 9:12] = -rotation * dt_s
-        transition[6:9, 12:15] = -np.eye(3) * dt_s
+        transition[6:9, 12:15] = -jr * dt_s
         noise_mapping = np.zeros((15, 12))
+        noise_mapping[0:3, 0:3] = 0.5 * rotation * dt_s**2
         noise_mapping[3:6, 0:3] = rotation * dt_s
-        noise_mapping[6:9, 3:6] = np.eye(3) * dt_s
+        noise_mapping[6:9, 3:6] = jr * dt_s
         noise_mapping[9:12, 6:9] = np.eye(3) * dt_s
         noise_mapping[12:15, 9:12] = np.eye(3) * dt_s
         process_noise = np.diag(
@@ -134,7 +141,7 @@ class ErrorStateEKF:
             + [gyro_noise**2] * 3
             + [accel_bias_rw**2] * 3
             + [gyro_bias_rw**2] * 3
-        )
+        ) / dt_s
         state.covariance = (
             transition @ state.covariance @ transition.T
             + noise_mapping @ process_noise @ noise_mapping.T
