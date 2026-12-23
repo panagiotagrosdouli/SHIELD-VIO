@@ -179,6 +179,7 @@ def run_synchronized_frames(
     relative_mode = isinstance(estimator, CorrelationAwareESKFBackend)
     if relative_mode and not getattr(visual_provider, 'relative_pose', False):
         raise ValueError('Correlation-aware backend requires a relative pose provider')
+    initialization_timestamp_ns = samples[0].timestamp_ns
     if gravity_alignment_window:
         if gravity_alignment_window < 10:
             raise ValueError("gravity_alignment_window must be >=10 or disabled")
@@ -187,6 +188,10 @@ def run_synchronized_frames(
         if len(samples) < gravity_alignment_window:
             raise ValueError("Not enough IMU samples for gravity alignment")
         initial = samples[:gravity_alignment_window]
+        initialization_timestamp_ns = initial[-1].timestamp_ns
+        estimator.initialize(initialization_timestamp_ns)
+        if not any(packet.frame.timestamp_ns >= initialization_timestamp_ns for packet in packets):
+            raise ValueError("No camera frames remain after gravity initialization")
         estimator.initialize_from_stationary_imu(
             np.asarray([sample.linear_acceleration_m_s2 for sample in initial]),
             np.asarray([sample.angular_velocity_rad_s for sample in initial]),
@@ -197,8 +202,10 @@ def run_synchronized_frames(
     health_rows: list[list[object]] = []
     visual_rows: list[list[object]] = []
 
-    latest_imu = samples[0]
+    latest_imu = samples[gravity_alignment_window - 1] if gravity_alignment_window else samples[0]
     for packet in packets:
+        if packet.frame.timestamp_ns < initialization_timestamp_ns:
+            continue
         for sample in packet.imu_samples:
             latest_imu = sample
             if sample.timestamp_ns <= estimator.snapshot().timestamp_ns:
