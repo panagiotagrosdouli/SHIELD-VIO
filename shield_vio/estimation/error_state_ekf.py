@@ -51,27 +51,15 @@ def so3_log(rotation: np.ndarray) -> np.ndarray:
     rotation = np.asarray(rotation, dtype=float)
     if rotation.shape != (3, 3) or not np.all(np.isfinite(rotation)):
         raise ValueError("rotation must be a finite 3x3 matrix")
-    cosine = np.clip((np.trace(rotation) - 1.0) / 2.0, -1.0, 1.0)
-    angle = float(np.arccos(cosine))
-    if angle < 1e-9:
-        return 0.5 * np.array(
-            [
-                rotation[2, 1] - rotation[1, 2],
-                rotation[0, 2] - rotation[2, 0],
-                rotation[1, 0] - rotation[0, 1],
-            ]
-        )
-    return (
-        angle
-        / (2.0 * np.sin(angle))
-        * np.array(
-            [
-                rotation[2, 1] - rotation[1, 2],
-                rotation[0, 2] - rotation[2, 0],
-                rotation[1, 0] - rotation[0, 1],
-            ]
-        )
-    )
+    quaternion = rot_to_quat(rotation)
+    if quaternion[0] < 0:
+        quaternion = -quaternion
+    vector = quaternion[1:]
+    magnitude = float(np.linalg.norm(vector))
+    if magnitude < 1e-12:
+        return 2.0 * vector
+    angle = 2.0 * np.arctan2(magnitude, quaternion[0])
+    return angle * vector / magnitude
 
 
 @dataclass
@@ -196,7 +184,9 @@ class ErrorStateEKF:
         innovation_covariance = (
             observation @ self.state.covariance @ observation.T + measurement_covariance
         )
-        gain = self.state.covariance @ observation.T @ np.linalg.inv(innovation_covariance)
+        gain = np.linalg.solve(
+            innovation_covariance.T, (self.state.covariance @ observation.T).T
+        ).T
         delta = gain @ residual
         self._inject(delta)
         identity = np.eye(15)
