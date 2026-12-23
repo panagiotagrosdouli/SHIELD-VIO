@@ -195,6 +195,11 @@ class ErrorStateEKF:
             joseph @ self.state.covariance @ joseph.T
             + gain @ measurement_covariance @ gain.T
         )
+        from shield_vio.estimation.discrete_jacobian import right_jacobian
+
+        reset = np.eye(15)
+        reset[6:9, 6:9] = right_jacobian(delta[6:9])
+        self.state.covariance = reset @ self.state.covariance @ reset.T
         self._stabilize()
         return float(residual @ np.linalg.solve(innovation_covariance, residual))
 
