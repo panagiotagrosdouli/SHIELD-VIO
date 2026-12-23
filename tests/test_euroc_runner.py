@@ -265,3 +265,43 @@ def test_relative_backend_requires_compatible_provider(tmp_path: Path) -> None:
         run_synchronized_frames(
             _packets(tmp_path), tmp_path / "invalid", backend=CorrelationAwareESKFBackend()
         )
+
+
+def test_gravity_initialization_excludes_prefix_frames(tmp_path: Path) -> None:
+    packets = [
+        SynchronizedFrame(
+            frame=CameraFrame(i * 10_000_000, i * 0.01, tmp_path / f"{i}.png"),
+            imu_samples=(_sample(i * 10_000_000),),
+        )
+        for i in range(1, 13)
+    ]
+    output = tmp_path / "causal"
+    summary = run_synchronized_frames(
+        packets, output, gravity_alignment_window=10,
+        visual_provider=_SyntheticVisualProvider(),
+    )
+    assert summary.trajectory_rows == 3
+    assert summary.visual_measurements == 3
+    assert summary.imu_samples == 2
+    for filename in ("trajectory.csv", "health.csv", "visual_updates.csv"):
+        with (output / filename).open(encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        assert [int(row["frame_timestamp_ns"]) for row in rows] == [
+            100_000_000, 110_000_000, 120_000_000,
+        ]
+    with (output / "trajectory.csv").open(encoding="utf-8") as stream:
+        rows = list(csv.DictReader(stream))
+    assert [int(row["state_timestamp_ns"]) for row in rows] == [
+        100_000_000, 110_000_000, 120_000_000,
+    ]
+    np.testing.assert_allclose(
+        [[float(row[key]) for key in ("px", "py", "pz")] for row in rows],
+        0.0, atol=1e-8,
+    )
+
+
+def test_gravity_initialization_rejects_insufficient_prefix(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Not enough IMU samples"):
+        run_synchronized_frames(
+            _packets(tmp_path), tmp_path / "short", gravity_alignment_window=10,
+        )
