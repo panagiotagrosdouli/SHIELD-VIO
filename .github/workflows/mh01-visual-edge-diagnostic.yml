@@ -51,8 +51,10 @@ jobs:
           cd candidate
           git rev-parse HEAD > "$root/results/revision.txt"
           python -m pip freeze > "$root/results/dependencies.txt"
+          python -c "import scipy; print(scipy.__version__)"
           python scripts/run_euroc_visual_only.py "$root/data/MH_01_easy" --output "$root/results/edges.csv"
           python scripts/evaluate_euroc_visual_edges.py --edges "$root/results/edges.csv" --groundtruth "$root/data/MH_01_easy/mav0/state_groundtruth_estimate0/data.csv" --output "$root/results/metrics.json"
+          cat "$root/results/metrics.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
