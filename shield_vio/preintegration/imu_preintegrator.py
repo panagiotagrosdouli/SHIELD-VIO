@@ -8,6 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import numpy as np
 
+from shield_vio.estimation.discrete_jacobian import right_jacobian
+
 
 def skew(v: np.ndarray) -> np.ndarray:
     x, y, z = np.asarray(v, dtype=float)
@@ -36,7 +38,7 @@ class PreintegratedMeasurement:
 
 class IMUPreintegrator:
     def __init__(self, accel_noise_density: float, gyro_noise_density: float) -> None:
-        if accel_noise_density <= 0 or gyro_noise_density <= 0:
+        if not np.isfinite([accel_noise_density, gyro_noise_density]).all() or accel_noise_density <= 0 or gyro_noise_density <= 0:
             raise ValueError("noise densities must be positive")
         self.sigma_a = float(accel_noise_density)
         self.sigma_g = float(gyro_noise_density)
@@ -54,7 +56,7 @@ class IMUPreintegrator:
         bg = np.zeros(3) if gyro_bias_rps is None else np.asarray(gyro_bias_rps, dtype=float)
         a = np.asarray(acceleration_mps2, dtype=float) - ba
         w = np.asarray(angular_velocity_rps, dtype=float) - bg
-        if a.shape != (3,) or w.shape != (3,):
+        if a.shape != (3,) or w.shape != (3,) or not np.isfinite(np.r_[a, w]).all():
             raise ValueError("IMU vectors must have shape (3,)")
 
         m = self.measurement
@@ -69,17 +71,18 @@ class IMUPreintegrator:
         F[0:3, 3:6] = np.eye(3) * dt_s
         F[0:3, 6:9] = -0.5 * R0 @ skew(a) * dt_s**2
         F[3:6, 6:9] = -R0 @ skew(a) * dt_s
+        F[6:9, 6:9] = so3_exp(w * dt_s).T
+        jr = right_jacobian(w * dt_s)
         G = np.zeros((9, 6))
         G[0:3, 0:3] = 0.5 * R0 * dt_s**2
         G[3:6, 0:3] = R0 * dt_s
-        G[6:9, 3:6] = np.eye(3) * dt_s
-        Q = np.diag([self.sigma_a**2] * 3 + [self.sigma_g**2] * 3)
+        G[6:9, 3:6] = jr * dt_s
+        Q = np.diag([self.sigma_a**2] * 3 + [self.sigma_g**2] * 3) / dt_s
         m.covariance = F @ m.covariance @ F.T + G @ Q @ G.T
         m.covariance = 0.5 * (m.covariance + m.covariance.T)
 
-        m.jacobian_bias_accel[0:3] += -0.5 * R0 * dt_s**2
-        m.jacobian_bias_accel[3:6] += -R0 * dt_s
-        m.jacobian_bias_gyro[6:9] += -np.eye(3) * dt_s
+        m.jacobian_bias_accel = F @ m.jacobian_bias_accel - G[:, :3]
+        m.jacobian_bias_gyro = F @ m.jacobian_bias_gyro - G[:, 3:6]
 
     def result(self) -> PreintegratedMeasurement:
         return self.measurement
