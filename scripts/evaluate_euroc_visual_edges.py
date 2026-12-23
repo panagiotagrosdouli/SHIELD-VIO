@@ -16,6 +16,8 @@ def evaluate(edges: Path, groundtruth: Path, max_gap_s: float = 0.02) -> dict:
         raise ValueError("max_gap_s must be finite and positive")
     with groundtruth.open(encoding="utf-8") as stream:
         rows = [r for r in csv.reader(stream) if r and not r[0].lstrip().startswith("#")]
+    if len(rows) < 2:
+        raise ValueError("Ground truth requires at least two rows")
     origin = int(rows[0][0])
     times = np.array([(int(r[0]) - origin) * 1e-9 for r in rows])
     poses = np.array([[float(x) for x in r[1:8]] for r in rows])
@@ -39,20 +41,45 @@ def evaluate(edges: Path, groundtruth: Path, max_gap_s: float = 0.02) -> dict:
 
     total = missing = unmatched = 0
     translation, rotation = [], []
+    segments = []
+    chain = np.eye(4)
+    segment_start = last_end = None
+    segment_edges = 0
     with edges.open(encoding="utf-8") as stream:
         for row in csv.DictReader(stream):
             total += 1
             if row["status"] != "accepted":
                 missing += 1
+                last_end = None
                 continue
             a = pose(int(row["previous_timestamp_ns"]))
             b = pose(int(row["current_timestamp_ns"]))
             if a is None or b is None:
                 unmatched += 1
+                last_end = None
                 continue
             estimated = np.array([float(row[f"t{i}{j}"]) for i in range(4) for j in range(4)]).reshape(4, 4)
             if not np.all(np.isfinite(estimated)):
                 raise ValueError("Nonfinite accepted edge")
+            start = int(row["previous_timestamp_ns"])
+            end = int(row["current_timestamp_ns"])
+            if end <= start:
+                raise ValueError("Edge timestamps must increase")
+            if last_end != start:
+                chain = np.eye(4)
+                segment_start = a
+                segment_edges = 0
+                segments.append({})
+            chain = chain @ estimated
+            segment_edges += 1
+            last_end = end
+            accumulated_reference = np.linalg.solve(segment_start, b)
+            segments[-1] = {
+                "edges": segment_edges,
+                "end_timestamp_ns": end,
+                "endpoint_translation_error_m": float(np.linalg.norm(chain[:3, 3] - accumulated_reference[:3, 3])),
+                "endpoint_rotation_error_deg": float(np.degrees(Rotation.from_matrix(accumulated_reference[:3, :3].T @ chain[:3, :3]).magnitude())),
+            }
             reference = np.linalg.solve(a, b)
             translation.append(float(np.linalg.norm(estimated[:3, 3] - reference[:3, 3])))
             rotation.append(float(np.degrees(Rotation.from_matrix(reference[:3, :3].T @ estimated[:3, :3]).magnitude())))
@@ -63,6 +90,8 @@ def evaluate(edges: Path, groundtruth: Path, max_gap_s: float = 0.02) -> dict:
         "confirmatory": False, "total_edges": total, "missing_edges": missing,
         "unmatched_accepted_edges": unmatched, "evaluated_edges": len(translation),
         "evaluated_fraction": len(translation) / total if total else None,
+        "contiguous_segment_count": len(segments),
+        "contiguous_segments": segments,
         "translation_rmse_m": rmse(translation), "rotation_rmse_deg": rmse(rotation),
     }
 
