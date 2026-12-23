@@ -46,7 +46,9 @@ def build_trailing_features(
         raise ValueError("timestamps, values and validity must be aligned")
     if len(t) > 1 and np.any(np.diff(t) <= 0):
         raise ValueError("timestamps must be strictly increasing")
-    if any(window <= 0 for window in windows_seconds):
+    if np.any(ok & ~np.isfinite(x)):
+        raise ValueError("valid temporal samples must be finite")
+    if any(not np.isfinite(window) or window <= 0 for window in windows_seconds):
         raise ValueError("windows must be positive")
 
     names: list[str] = []
