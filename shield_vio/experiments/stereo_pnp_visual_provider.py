@@ -36,8 +36,8 @@ class StereoPnPVisualProvider:
         if not np.allclose(transform[3], [0.0, 0.0, 0.0, 1.0], atol=1e-9):
             raise ValueError("transform_body_camera must be homogeneous")
         rotation = transform[:3, :3]
-        if not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-5):
-            raise ValueError("transform_body_camera rotation must be orthonormal")
+        if not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-5) or not np.isclose(np.linalg.det(rotation), 1.0, atol=1e-5):
+            raise ValueError("transform_body_camera rotation must be a proper rotation")
         if min_pnp_inliers < 4 or max_reprojection_rmse_px <= 0:
             raise ValueError("invalid PnP acceptance thresholds")
         if position_std_m <= 0 or rotation_std_rad <= 0:
