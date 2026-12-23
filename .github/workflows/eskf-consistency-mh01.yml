@@ -1,0 +1,60 @@
+name: ESKF consistency MH01 comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/eskf-consistency-fixes]
+    paths: ['.github/workflows/eskf-consistency-mh01.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: d967b2a10fa4af78c7b875f53f4b4ea1f3f39b65
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Acquire shared development sequence
+        run: |
+          mkdir -p data results
+          curl --fail --location --retry 4 --output data/MH_01_easy.zip https://robotics.ethz.ch/~asl-datasets/ijrr_euroc_mav_dataset/machine_hall/MH_01_easy/MH_01_easy.zip
+          sha256sum data/MH_01_easy.zip > results/source.sha256
+          unzip -q data/MH_01_easy.zip -d data/MH_01_easy
+      - name: Run both revisions with identical settings
+        run: |
+          set -eu
+          root="$PWD"
+          for variant in baseline candidate; do
+            mkdir -p "$root/results/$variant"
+            git -C "$variant" rev-parse HEAD > "$root/results/$variant/revision.txt"
+            python -m venv "$root/venv-$variant"
+            py="$root/venv-$variant/bin/python"
+            cd "$root/$variant"
+            "$py" -m pip install -e '.[dev,dataset]'
+            "$py" -m pip freeze > "$root/results/$variant/dependencies.txt"
+            if "$py" scripts/run_euroc.py "$root/data/MH_01_easy" --stereo-pnp --output "$root/results/$variant" > "$root/results/$variant/replay.log" 2>&1; then
+              echo success > "$root/results/$variant/status.txt"
+              "$py" scripts/audit_euroc_stereo_pnp.py "$root/results/$variant" --output "$root/results/$variant/audit.json" || true
+            else
+              echo failure > "$root/results/$variant/status.txt"
+            fi
+            cd "$root"
+          done
+          cat results/*/status.txt
+          test "$(cat results/baseline/status.txt)" = success
+          test "$(cat results/candidate/status.txt)" = success
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mh01-eskf-matched-development
+          path: results
+          retention-days: 30
