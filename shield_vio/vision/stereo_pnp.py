@@ -219,9 +219,20 @@ class StereoPnPFrontend:
         )
         if not success or inlier_indices is None or len(inlier_indices) < self.min_pnp_correspondences:
             return None
+        if not np.all(np.isfinite(rotation_vector)) or not np.all(np.isfinite(translation)):
+            return None
         rotation, _ = cv2.Rodrigues(rotation_vector)
         inlier_mask = np.zeros(len(matches), dtype=bool)
         inlier_mask[inlier_indices.reshape(-1)] = True
+        current_points = (rotation @ object_points.T).T + translation.reshape(3)
+        inlier_mask &= np.all(np.isfinite(current_points), axis=1) & (current_points[:, 2] > 0)
+        if np.count_nonzero(inlier_mask) < self.min_pnp_correspondences:
+            return None
+        centered = object_points[inlier_mask] - object_points[inlier_mask].mean(axis=0)
+        singular_values = np.linalg.svd(centered, compute_uv=False)
+        # Reject collinear configurations; planar scenes remain admissible.
+        if singular_values[0] <= 0 or singular_values[1] <= 1e-6 * singular_values[0]:
+            return None
         projected, _ = cv2.projectPoints(
             object_points[inlier_mask],
             rotation_vector,
@@ -230,6 +241,8 @@ class StereoPnPFrontend:
             None,
         )
         errors = np.linalg.norm(projected.reshape(-1, 2) - image_points[inlier_mask], axis=1)
+        if not np.all(np.isfinite(errors)):
+            return None
         return MetricPnPResult(
             rotation,
             translation.reshape(3),

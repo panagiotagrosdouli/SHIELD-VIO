@@ -197,8 +197,10 @@ def run_synchronized_frames(
     health_rows: list[list[object]] = []
     visual_rows: list[list[object]] = []
 
+    latest_imu = samples[0]
     for packet in packets:
         for sample in packet.imu_samples:
+            latest_imu = sample
             if sample.timestamp_ns <= estimator.snapshot().timestamp_ns:
                 continue
             estimator.process_imu(
@@ -209,16 +211,23 @@ def run_synchronized_frames(
             propagated += 1
 
         if visual_provider is not None:
-            if relative_mode:
-                lag_ns = packet.frame.timestamp_ns - estimator.snapshot().timestamp_ns
-                if not 0 <= lag_ns <= 10_000_000:
-                    raise ValueError('Relative pose camera/IMU timestamp lag exceeds 10 ms')
+            lag_ns = packet.frame.timestamp_ns - estimator.snapshot().timestamp_ns
+            if lag_ns < 0 or latest_imu.timestamp_ns > packet.frame.timestamp_ns:
+                raise ValueError('Camera frame precedes available IMU state')
+            if lag_ns > 10_000_000 or packet.frame.timestamp_ns - latest_imu.timestamp_ns > 10_000_000:
+                raise ValueError('Camera/IMU timestamp lag exceeds 10 ms')
+            if lag_ns > 0:
+                # Causal zero-order hold to the camera boundary, not a future IMU sample.
+                estimator.process_imu(
+                    packet.frame.timestamp_ns,
+                    latest_imu.linear_acceleration_m_s2,
+                    latest_imu.angular_velocity_rad_s,
+                )
             measurement = visual_provider.measure(packet, estimator.snapshot())
             if measurement is not None:
                 if isinstance(measurement, RelativePoseMeasurement):
                     if not isinstance(estimator, CorrelationAwareESKFBackend):
                         raise ValueError("Relative pose requires the correlation-aware backend")
-                    # Development approximation: use the latest propagated IMU pose.
                     estimator.process_relative_pose(
                         estimator.snapshot().timestamp_ns,
                         measurement.translation,

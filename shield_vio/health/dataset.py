@@ -33,11 +33,15 @@ class PredictionDataset:
         timestamps = np.asarray([sample.timestamp_ns for sample in self.samples], dtype=np.int64)
         if len(timestamps) > 1 and np.any(np.diff(timestamps) <= 0):
             raise ValueError("health samples must be strictly time ordered")
+        if set(self.horizon_targets) != set(self.eligible_masks):
+            raise ValueError("target and eligibility horizons must match")
         for horizon, labels in self.horizon_targets.items():
             values = np.asarray(labels, dtype=bool)
             eligible = np.asarray(self.eligible_masks[horizon], dtype=bool)
-            if horizon <= 0 or values.shape != timestamps.shape or eligible.shape != timestamps.shape:
+            if not np.isfinite(horizon) or horizon <= 0 or values.shape != timestamps.shape or eligible.shape != timestamps.shape:
                 raise ValueError("targets and eligibility must align with health samples")
+            if np.any(values & ~eligible):
+                raise ValueError("positive target outside eligible samples")
 
     def features(self) -> tuple[np.ndarray, tuple[str, ...]]:
         """Return only deployable feature values/missingness; never targets or metadata."""
