@@ -62,3 +62,26 @@ def test_gravity_alignment_rejects_directional_variation_at_constant_norm() -> N
     np.testing.assert_allclose(np.linalg.norm(acceleration, axis=1), 9.81)
     with pytest.raises(ValueError, match="not sufficiently stationary"):
         backend.initialize_from_stationary_imu(acceleration, np.zeros_like(acceleration))
+
+
+def test_opt_in_stationary_gyro_bias_cancels_rotation() -> None:
+    backend = ESKFBackend()
+    backend.initialize(0)
+    accel = np.tile([0.0, 0.0, 9.81], (50, 1))
+    bias = np.array([0.02, -0.01, 0.03])
+    gyro = np.tile(bias, (50, 1))
+    state = backend.initialize_from_stationary_imu(accel, gyro, estimate_gyro_bias=True)
+    np.testing.assert_allclose(state.gyro_bias, bias, atol=1e-12)
+    for i in range(1, 101):
+        backend.process_imu(i * 10_000_000, accel[0], bias)
+    np.testing.assert_allclose(backend.snapshot().orientation_wxyz, [1, 0, 0, 0], atol=1e-8)
+    np.testing.assert_allclose(backend.snapshot().position, 0, atol=1e-8)
+
+
+def test_opt_in_gyro_bias_rejects_variable_rotation() -> None:
+    backend = ESKFBackend()
+    backend.initialize(0)
+    accel = np.tile([0.0, 0.0, 9.81], (50, 1))
+    gyro = np.tile([[0.1, 0.0, 0.0], [-0.1, 0.0, 0.0]], (25, 1))
+    with pytest.raises(ValueError, match="Gyroscope bias initialization"):
+        backend.initialize_from_stationary_imu(accel, gyro, estimate_gyro_bias=True)
