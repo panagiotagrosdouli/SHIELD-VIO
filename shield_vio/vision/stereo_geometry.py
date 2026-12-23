@@ -51,6 +51,7 @@ def triangulate_stereo_points(
     min_depth_m: float = 0.1,
     max_depth_m: float = 100.0,
     max_reprojection_error_px: float = 2.0,
+    min_parallax_deg: float = 0.1,
 ) -> StereoTriangulationResult:
     """Triangulate synchronized stereo correspondences in metric scale.
 
@@ -71,12 +72,17 @@ def triangulate_stereo_points(
     translation = np.asarray(translation_right_left_m, dtype=float).reshape(-1)
     if translation.shape != (3,) or not np.all(np.isfinite(translation)):
         raise ValueError("translation_right_left_m must be a finite 3-vector")
-    if not np.isclose(np.linalg.det(rotation), 1.0, atol=1e-5):
+    if not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-5) or not np.isclose(np.linalg.det(rotation), 1.0, atol=1e-5):
         raise ValueError("rotation_right_left must be a proper rotation")
     if min_depth_m <= 0 or max_depth_m <= min_depth_m:
         raise ValueError("invalid stereo depth range")
     if max_reprojection_error_px <= 0:
         raise ValueError("max_reprojection_error_px must be positive")
+
+    if not np.isfinite(min_parallax_deg) or not 0 <= min_parallax_deg < 180:
+        raise ValueError("invalid minimum parallax")
+    if np.linalg.norm(translation) <= np.finfo(float).eps:
+        raise ValueError("stereo baseline must be nonzero")
 
     projection_left = k_left @ np.column_stack([np.eye(3), np.zeros(3)])
     projection_right = k_right @ np.column_stack([rotation, translation])
@@ -91,16 +97,30 @@ def triangulate_stereo_points(
     points = np.zeros((len(left), 3), dtype=float)
     points[finite_scale] = (homogeneous[:3, finite_scale] / scale[finite_scale]).T
 
+    finite_points = np.all(np.isfinite(points), axis=1)
+    points[~finite_points] = 0.0
     points_right = (rotation @ points.T).T + translation
     projected_left = _project(points, k_left)
     projected_right = _project(points_right, k_right)
     left_error = np.linalg.norm(projected_left - left, axis=1)
     right_error = np.linalg.norm(projected_right - right, axis=1)
 
+    # Compare bearing vectors in the same camera frame.
+    ray_left = np.linalg.solve(k_left, np.column_stack((left, np.ones(len(left)))).T).T
+    ray_right = (rotation.T @ np.linalg.solve(k_right, np.column_stack((right, np.ones(len(right)))).T)).T
+    ray_left /= np.linalg.norm(ray_left, axis=1, keepdims=True)
+    ray_right /= np.linalg.norm(ray_right, axis=1, keepdims=True)
+    parallax = np.arctan2(np.linalg.norm(np.cross(ray_left, ray_right), axis=1), np.sum(ray_left * ray_right, axis=1))
+    finite_errors = np.isfinite(left_error) & np.isfinite(right_error)
+    left_error = np.where(np.isfinite(left_error), left_error, np.finfo(float).max)
+    right_error = np.where(np.isfinite(right_error), right_error, np.finfo(float).max)
     depth_left = points[:, 2]
     depth_right = points_right[:, 2]
     valid = (
         finite_scale
+        & finite_points
+        & finite_errors
+        & (parallax >= np.deg2rad(min_parallax_deg))
         & np.all(np.isfinite(points), axis=1)
         & (depth_left >= min_depth_m)
         & (depth_left <= max_depth_m)
