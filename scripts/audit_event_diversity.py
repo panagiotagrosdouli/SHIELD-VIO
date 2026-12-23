@@ -92,6 +92,12 @@ def review(report: dict) -> dict:
         partitions[role] = {**summary, "by_sequence": by_sequence, "by_condition": conditions,
                             "largest_sequence_event_share": concentration,
                             "clean_events": group(clean)["failure_events"],
+                            "clean_zero_event_runs": group(clean)["zero_event_runs"],
+                            "degraded_zero_event_runs": group(degraded)["zero_event_runs"],
+                            "degraded_event_positive_runs": group(degraded)["event_positive_runs"],
+                            "degraded_zero_event_sequences": sorted({r["key"][1] for r in degraded if r["failure_events"] == 0}),
+                            "degraded_event_positive_sequences": group(degraded)["event_positive_sequences"],
+                            "degraded_conditions_with_and_without_events": sorted({r["key"][3] for r in degraded if r["failure_events"] > 0} & {r["key"][3] for r in degraded if r["failure_events"] == 0}),
                             "degraded_events": group(degraded)["failure_events"],
                             "by_horizon": horizons}
     return {"schema_version": "SHIELD_VIO_EVENT_DIVERSITY_REVIEW_V1",
