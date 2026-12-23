@@ -1,0 +1,79 @@
+name: MH01 inertial diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/eskf-consistency-fixes]
+    paths: ['.github/workflows/mh01-inertial-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: data/euroc/MH_01_easy.bag
+          key: euroc-mh01-rosbag-57f440ccd68ec8dc8f9461269f5909656b86198bac3adfd677b1fcc7a1428fa9
+      - name: Acquire shared development sequence
+        env:
+          BAG_URL: https://huggingface.co/datasets/kavehsgh/EuRoC_MAV_Dataset_Machine_Hall_Easy_01/resolve/main/MH_01_easy.bag?download=true
+          BAG_SHA: 57f440ccd68ec8dc8f9461269f5909656b86198bac3adfd677b1fcc7a1428fa9
+          OPENVINS_REVISION: 69488123ed9362dd44b6f28e7f4680abbff1442b
+        run: |
+          set -euo pipefail
+          mkdir -p data/euroc data/pinned results
+          bag=data/euroc/MH_01_easy.bag
+          if [[ ! -f "$bag" ]]; then
+            curl --fail --location --retry 3 --retry-all-errors --connect-timeout 30 --max-time 2400 --output "$bag" "$BAG_URL"
+          fi
+          echo "$BAG_SHA  $bag" | sha256sum --check --strict
+          sha256sum "$bag" > results/source.sha256
+          base="https://raw.githubusercontent.com/rpng/open_vins/$OPENVINS_REVISION"
+          curl -fL --retry 3 "$base/ov_data/euroc_mav/MH_01_easy.txt" -o data/pinned/MH_01_easy.txt
+          for name in kalibr_imucam_chain.yaml kalibr_imu_chain.yaml; do
+            curl -fL --retry 3 "$base/config/euroc_mav/$name" -o "data/pinned/$name"
+          done
+          python -m pip install -e './candidate[dev,dataset]'
+          python candidate/scripts/convert_euroc_rosbag.py "$bag" --output data/MH_01_easy --sequence MH_01_easy --expected-bag-sha256 "$BAG_SHA" --source-url "$BAG_URL" --openvins-ground-truth data/pinned/MH_01_easy.txt --openvins-imucam-calibration data/pinned/kalibr_imucam_chain.yaml --openvins-imu-calibration data/pinned/kalibr_imu_chain.yaml --openvins-revision "$OPENVINS_REVISION"
+          cp data/MH_01_easy/portable_acquisition_manifest.json results/
+      - name: Compare inertial variants in one environment
+        run: |
+          set -eu
+          root="$PWD"
+          cd candidate
+          git rev-parse HEAD > "$root/results/revision.txt"
+          python -m pip freeze > "$root/results/dependencies.txt"
+          for variant in imu_default imu_discrete imu_aligned; do
+            out="$root/results/$variant"
+            mkdir -p "$out"
+            flags=()
+            case "$variant" in
+              imu_discrete) flags+=(--discrete-jacobian);;
+              imu_aligned) flags+=(--gravity-align-window 100);;
+            esac
+            if python scripts/run_euroc.py "$root/data/MH_01_easy" "${flags[@]}" --output "$out" > "$out/replay.log" 2>&1; then
+              echo success > "$out/status.txt"
+              echo "$variant"
+              cat "$out/metrics.json"
+            else
+              echo failure > "$out/status.txt"
+              tail -n 40 "$out/replay.log"
+            fi
+          done
+          for variant in imu_default imu_discrete imu_aligned; do
+            test "$(cat "$root/results/$variant/status.txt")" = success
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mh01-inertial-diagnostic
+          path: results
+          retention-days: 30

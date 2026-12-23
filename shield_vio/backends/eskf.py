@@ -53,6 +53,8 @@ class ESKFBackend:
         accel_tolerance_mps2: float = 1.0,
         accel_std_max_mps2: float = 0.75,
         gyro_threshold_rps: float = 0.25,
+        estimate_gyro_bias: bool = False,
+        gyro_dispersion_max_rps: float = 0.02,
     ) -> EstimatorState:
         """Infer initial roll/pitch from stationary IMU measurements only.
 
@@ -86,6 +88,17 @@ class ESKFBackend:
                 "IMU initialization window is not sufficiently stationary; "
                 "gravity-based attitude is not identifiable from dynamic acceleration"
             )
+        if estimate_gyro_bias:
+            mean_gyro = np.mean(gyro, axis=0)
+            gyro_dispersion = float(np.sqrt(np.mean(np.sum((gyro - mean_gyro) ** 2, axis=1))))
+            if (
+                not np.isfinite(gyro_dispersion_max_rps)
+                or gyro_dispersion_max_rps <= 0
+                or gyro_dispersion > gyro_dispersion_max_rps
+                or np.linalg.norm(mean_gyro) > gyro_threshold_rps
+            ):
+                raise ValueError("Gyroscope bias initialization requires a stationary window")
+            self._state.gyro_bias = mean_gyro.copy()
         source = mean_accel / norm
         target = -self._filter.gravity / gravity_norm
         dot = float(np.clip(np.dot(source, target), -1.0, 1.0))
