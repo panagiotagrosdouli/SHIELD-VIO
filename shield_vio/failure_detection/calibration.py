@@ -16,10 +16,15 @@ class PlattCalibrator:
     tolerance: float = 1e-9
 
     def __post_init__(self) -> None:
+        if not np.isfinite(self.l2) or self.l2 < 0:
+            raise ValueError("l2 must be finite and non-negative")
+        if self.max_iterations < 1 or not np.isfinite(self.tolerance) or self.tolerance <= 0:
+            raise ValueError("invalid calibration optimization settings")
         self.intercept_: float | None = None
         self.slope_: float | None = None
 
     def fit(self, probabilities: np.ndarray, labels: np.ndarray) -> "PlattCalibrator":
+        self.intercept_ = self.slope_ = None
         p, y = _validate(probabilities, labels)
         if len(np.unique(y)) != 2:
             raise ValueError("Platt calibration requires both label classes")
@@ -27,15 +32,32 @@ class PlattCalibrator:
         design = np.column_stack([np.ones(len(logits)), logits])
         weights = np.zeros(2, dtype=float)
         penalty = np.diag([0.0, self.l2])
+        def objective(w: np.ndarray) -> float:
+            z = design @ w
+            return float(np.sum(np.logaddexp(0.0, z) - y * z) + 0.5 * w @ penalty @ w)
+
         for _ in range(self.max_iterations):
             fitted = _sigmoid(design @ weights)
             gradient = design.T @ (fitted - y) + penalty @ weights
             variance = np.maximum(fitted * (1.0 - fitted), 1e-8)
             hessian = design.T @ (variance[:, None] * design) + penalty
             step = np.linalg.solve(hessian, gradient)
-            weights -= step
             if float(np.linalg.norm(step)) <= self.tolerance:
                 break
+            scale = 1.0
+            current = objective(weights)
+            while scale >= 2.0**-30:
+                candidate = weights - scale * step
+                if objective(candidate) <= current + 1e-12:
+                    weights = candidate
+                    break
+                scale *= 0.5
+            else:
+                raise RuntimeError("Platt calibration line search failed")
+        else:
+            raise RuntimeError("Platt calibration did not converge")
+        if not np.isfinite(weights).all():
+            raise RuntimeError("nonfinite calibration coefficients")
         self.intercept_, self.slope_ = float(weights[0]), float(weights[1])
         return self
 
