@@ -31,6 +31,6 @@ class ErrorStateEKF:
     def update_linear(self, state: VIOState, residual: np.ndarray, H: np.ndarray, R: np.ndarray) -> VIOState:
         r = np.asarray(residual, dtype=float).reshape(-1); H = np.asarray(H, dtype=float); R = np.asarray(R, dtype=float)
         if H.shape[1] != STATE_DIM or H.shape[0] != r.size or R.shape != (r.size, r.size): raise ValueError("Inconsistent visual measurement update dimensions")
-        s = state.copy(); S = nearest_psd(H @ s.covariance @ H.T + R); K = s.covariance @ H.T @ np.linalg.inv(S); dx = K @ r
+        s = state.copy(); S = nearest_psd(H @ s.covariance @ H.T + R); K = np.linalg.solve(S.T, (s.covariance @ H.T).T).T; dx = K @ r
         s.position += dx[0:3]; s.velocity += dx[3:6]; s.orientation = quat_multiply(s.orientation, small_angle_quat(dx[6:9])); s.accel_bias += dx[9:12]; s.gyro_bias += dx[12:15]; s.normalize()
         I_KH = np.eye(STATE_DIM) - K @ H; s.covariance = nearest_psd(I_KH @ s.covariance @ I_KH.T + K @ R @ K.T); self.last_innovation = InnovationRecord(r, S, mahalanobis_squared(r, S)); return s
