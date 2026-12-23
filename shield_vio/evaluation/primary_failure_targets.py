@@ -46,11 +46,26 @@ class PrimaryFailureBuildResult:
         for name, values in self.criterion_exceeded.items():
             if np.asarray(values, dtype=bool).shape != timestamps.shape:
                 raise ValueError(f"criterion exceeded shape mismatch: {name}")
-        for target in self.targets.values():
+        for horizon, target in self.targets.items():
+            if not np.isfinite(horizon) or horizon <= 0 or target.horizon_seconds != horizon:
+                raise ValueError("invalid target horizon")
             if np.asarray(target.labels, dtype=bool).shape != timestamps.shape:
                 raise ValueError("target labels must match timestamps")
             if np.asarray(target.eligible_mask, dtype=bool).shape != timestamps.shape:
                 raise ValueError("target eligibility must match timestamps")
+            eligible = np.asarray(target.eligible_mask, dtype=bool)
+            labels = np.asarray(target.labels, dtype=bool)
+            if np.any(labels & ~eligible):
+                raise ValueError("positive target outside eligible samples")
+            if np.any(eligible & (np.asarray(self.active_mask, dtype=bool) | ~np.asarray(self.complete_observability_mask, dtype=bool) | (np.asarray(self.segment_ids) < 0))):
+                raise ValueError("eligible target outside observable at-risk segment")
+        horizons = sorted(self.targets)
+        for short, long in zip(horizons, horizons[1:]):
+            a, b = self.targets[short], self.targets[long]
+            if np.any(b.eligible_mask & ~a.eligible_mask):
+                raise ValueError("long-horizon eligibility must be nested")
+            if np.any(a.labels & b.eligible_mask & ~b.labels):
+                raise ValueError("future failure labels must be monotone across horizons")
 
 
 def _complete_observability(table: PrimaryObservableTable) -> np.ndarray:
@@ -297,7 +312,7 @@ def write_primary_failure_artifacts(
         "censored_observability_samples": int(
             np.sum(~result.complete_observability_mask)
         ),
-        "labelable_segment_count": int(np.max(result.segment_ids, initial=-1)),
+        "labelable_segment_count": int(np.count_nonzero(np.unique(result.segment_ids) >= 0)),
         "failure_event_count": int(len(result.event_ids)),
         "events": [
             {
