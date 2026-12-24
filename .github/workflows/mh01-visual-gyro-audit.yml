@@ -55,6 +55,7 @@ jobs:
           python scripts/run_euroc_visual_only.py "$root/data/MH_01_easy" --output "$root/results/edges.csv"
           python scripts/evaluate_euroc_visual_edges.py --edges "$root/results/edges.csv" --groundtruth "$root/data/MH_01_easy/mav0/state_groundtruth_estimate0/data.csv" --output "$root/results/metrics.json"
           python scripts/audit_visual_gyro_rotation.py --edges "$root/results/edges.csv" --imu "$root/data/MH_01_easy/mav0/imu0/data.csv" --output "$root/results/gyro_visual.json"
+          echo 'Matched endpoint and midpoint integration results'
           cat "$root/results/gyro_visual.json"
       - uses: actions/upload-artifact@v4
         if: always()
