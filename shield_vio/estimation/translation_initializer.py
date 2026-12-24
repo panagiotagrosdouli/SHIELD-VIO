@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.linalg import null_space
+from scipy.optimize import minimize
 
 
 @dataclass(frozen=True)
@@ -12,6 +14,8 @@ class TranslationFit:
     singular_values: np.ndarray
     rank: int
     position_rmse_m: float
+    gravity_constrained: bool = False
+    solver_success: bool = True
 
 
 def fit_translation(
@@ -19,13 +23,15 @@ def fit_translation(
     positions_m: np.ndarray,
     rotations: np.ndarray,
     accelerations_mps2: np.ndarray,
+    *,
+    gravity_magnitude_mps2: float | None = None,
 ) -> TranslationFit:
     """Fit v0, gravity and constant body bias using metric body positions.
 
     Rotations map body to anchored world. Acceleration and rotation are
     held constant on each left-endpoint interval. Inputs must be causal,
-    synchronized and expressed at the IMU origin. Gravity is unconstrained:
-    this diagnostic is not an accepted initializer.
+    synchronized and expressed at the IMU origin. Gravity is optionally magnitude-constrained.
+    This diagnostic is not an accepted initializer.
     """
     t, p, r, a = map(
         lambda x: np.asarray(x, dtype=float),
@@ -62,8 +68,48 @@ def fit_translation(
     design = np.vstack(blocks)
     target = np.concatenate(targets)
     solution, _, rank, singular = np.linalg.lstsq(design, target, rcond=None)
+    success = True
+    if gravity_magnitude_mps2 is not None:
+        magnitude = gravity_magnitude_mps2
+        if not np.isfinite(magnitude) or magnitude <= 0:
+            raise ValueError("Invalid gravity magnitude")
+        norm = np.linalg.norm(solution[3:6])
+        solution[3:6] = (
+            solution[3:6] * magnitude / norm if norm > 1e-12
+            else np.array([0.0, 0.0, -magnitude])
+        )
+
+        def objective(x):
+            error = design @ x - target
+            return 0.5 * float(error @ error)
+
+        def gradient(x):
+            return design.T @ (design @ x - target)
+
+        def constraint(x):
+            return float(x[3:6] @ x[3:6] - magnitude**2)
+
+        def constraint_jacobian(x):
+            return np.r_[np.zeros(3), 2 * x[3:6], np.zeros(3)]
+
+        result = minimize(
+            objective, solution, jac=gradient, method="SLSQP",
+            constraints=[{"type": "eq", "fun": constraint, "jac": constraint_jacobian}],
+            options={"ftol": 1e-12, "maxiter": 300},
+        )
+        solution = result.x
+        success = bool(result.success and np.all(np.isfinite(solution))
+                       and abs(constraint(solution)) <= 1e-6 * magnitude**2)
+        tangent = np.zeros((9, 8))
+        tangent[:3, :3] = eye
+        tangent[3:6, 3:5] = null_space(solution[3:6].reshape(1, 3))
+        tangent[6:9, 5:8] = eye
+        local_design = design @ tangent
+        singular = np.linalg.svd(local_design, compute_uv=False)
+        rank = np.linalg.matrix_rank(local_design)
     residual = (design @ solution - target).reshape(-1, 3)
     return TranslationFit(
         solution[:3], solution[3:6], solution[6:9], singular, int(rank),
         float(np.sqrt(np.mean(np.sum(residual**2, axis=1)))),
+        gravity_magnitude_mps2 is not None, success,
     )
