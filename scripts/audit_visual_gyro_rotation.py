@@ -16,6 +16,7 @@ def audit(edges: Path, imu: Path) -> dict:
     if len(times) < 2 or np.any(np.diff(times) <= 0) or not np.all(np.isfinite(gyro)):
         raise ValueError("Invalid IMU samples")
     residuals = []
+    midpoint_residuals = []
     skipped = 0
     with edges.open() as stream:
         for row in csv.DictReader(stream):
@@ -28,19 +29,26 @@ def audit(edges: Path, imu: Path) -> dict:
                 skipped += 1
                 continue
             integrated = Rotation.identity()
+            midpoint = Rotation.identity()
             for k in range(a, b):
                 dt = (times[k + 1] - times[k]) * 1e-9
                 integrated = integrated * Rotation.from_rotvec(gyro[k] * dt)
+                midpoint = midpoint * Rotation.from_rotvec(0.5 * (gyro[k] + gyro[k + 1]) * dt)
             matrix = np.array([float(row[f"t{i}{j}"]) for i in range(3) for j in range(3)]).reshape(3, 3)
             visual = Rotation.from_matrix(matrix)
             residuals.append(np.degrees((integrated.inv() * visual).as_rotvec()))
+            midpoint_residuals.append(np.degrees((midpoint.inv() * visual).as_rotvec()))
     if not residuals:
         raise ValueError("No matched accepted edges")
     values = np.asarray(residuals)
+    mid = np.asarray(midpoint_residuals)
     return {"confirmatory": False, "matched_edges": len(values),
             "skipped_accepted_edges": skipped, "gyro_bias_corrected": False,
             "mean_residual_deg_xyz": values.mean(axis=0).tolist(),
             "rmse_deg_xyz": np.sqrt(np.mean(values ** 2, axis=0)).tolist(),
+            "midpoint_mean_residual_deg_xyz": mid.mean(axis=0).tolist(),
+            "midpoint_rmse_deg_xyz": np.sqrt(np.mean(mid ** 2, axis=0)).tolist(),
+            "midpoint_rotation_rmse_deg": float(np.sqrt(np.mean(np.sum(mid ** 2, axis=1)))),
             "rotation_rmse_deg": float(np.sqrt(np.mean(np.sum(values ** 2, axis=1))))}
 
 
