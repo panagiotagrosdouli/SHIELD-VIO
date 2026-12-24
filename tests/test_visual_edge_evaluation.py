@@ -67,3 +67,23 @@ def test_accumulated_drift_resets_at_missing_edge(tmp_path: Path) -> None:
     assert second["edges"] == 1
     assert second["endpoint_translation_error_m"] == pytest.approx(0.1)
     assert report["translation_rmse_m"] == pytest.approx(0.1)
+
+
+def test_signed_rotation_residual_preserves_axis_and_sign(tmp_path: Path) -> None:
+    gt = tmp_path / "gt.csv"
+    edges = tmp_path / "edges.csv"
+    with gt.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        for i in range(3):
+            writer.writerow([i * 10_000_000, 0, 0, 0, 1, 0, 0, 0])
+    with edges.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["previous_timestamp_ns", "current_timestamp_ns", "status",
+                         *[f"t{i}{j}" for i in range(4) for j in range(4)]])
+        for i, angle in enumerate([-2.0, 1.0]):
+            transform = np.eye(4)
+            transform[:3, :3] = Rotation.from_euler("z", angle, degrees=True).as_matrix()
+            writer.writerow([i * 10_000_000, (i + 1) * 10_000_000, "accepted", *transform.ravel()])
+    report = evaluate(edges, gt)
+    assert report["rotation_residual_mean_deg_xyz"] == pytest.approx([0, 0, -0.5])
+    assert report["rotation_residual_rmse_deg_xyz"] == pytest.approx([0, 0, np.sqrt(2.5)])
