@@ -113,3 +113,47 @@ def fit_translation(
         float(np.sqrt(np.mean(np.sum(residual**2, axis=1)))),
         gravity_magnitude_mps2 is not None, success,
     )
+
+
+def assess_translation_fit(
+    fit: TranslationFit,
+    *,
+    min_singular_value: float,
+    max_condition_number: float,
+    max_position_rmse_m: float,
+    max_speed_mps: float,
+    max_accel_bias_mps2: float,
+    gravity_magnitude_mps2: float = 9.81,
+    gravity_tolerance_mps2: float = 1e-4,
+) -> tuple[bool, str]:
+    """Local diagnostic screen; thresholds require development calibration."""
+    limits = np.array([
+        min_singular_value, max_condition_number, max_position_rmse_m,
+        max_speed_mps, max_accel_bias_mps2, gravity_magnitude_mps2,
+        gravity_tolerance_mps2,
+    ])
+    if not np.all(np.isfinite(limits)) or np.any(limits <= 0) or max_condition_number < 1:
+        raise ValueError("Invalid acceptance thresholds")
+    if not fit.gravity_constrained or not fit.solver_success:
+        return False, "unconstrained_or_failed"
+    vectors = [np.asarray(x) for x in (
+        fit.velocity_mps, fit.gravity_mps2, fit.accel_bias_mps2,
+    )]
+    singular = np.asarray(fit.singular_values)
+    if (any(x.shape != (3,) or not np.all(np.isfinite(x)) for x in vectors)
+            or singular.shape != (8,) or not np.all(np.isfinite(singular))
+            or not np.isfinite(fit.position_rmse_m) or fit.position_rmse_m < 0):
+        return False, "invalid_fit"
+    if fit.rank != 8 or np.min(singular) < min_singular_value:
+        return False, "insufficient_sensitivity"
+    if np.max(singular) / np.min(singular) > max_condition_number:
+        return False, "ill_conditioned"
+    if abs(np.linalg.norm(vectors[1]) - gravity_magnitude_mps2) > gravity_tolerance_mps2:
+        return False, "gravity_magnitude"
+    if fit.position_rmse_m > max_position_rmse_m:
+        return False, "excessive_residual"
+    if np.linalg.norm(vectors[0]) > max_speed_mps:
+        return False, "speed_limit"
+    if np.linalg.norm(vectors[2]) > max_accel_bias_mps2:
+        return False, "accel_bias_limit"
+    return True, "accepted_local_screen"
