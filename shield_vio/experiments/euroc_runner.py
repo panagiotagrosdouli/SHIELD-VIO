@@ -166,6 +166,7 @@ def run_synchronized_frames(
     backend: EstimatorBackend | None = None,
     visual_provider: VisualMeasurementProvider | None = None,
     gravity_alignment_window: int = 0,
+    estimate_stationary_gyro_bias: bool = False,
 ) -> EuRoCRunSummary:
     packets = list(packets)
     if not packets:
@@ -179,6 +180,8 @@ def run_synchronized_frames(
     relative_mode = isinstance(estimator, CorrelationAwareESKFBackend)
     if relative_mode and not getattr(visual_provider, 'relative_pose', False):
         raise ValueError('Correlation-aware backend requires a relative pose provider')
+    if estimate_stationary_gyro_bias and not gravity_alignment_window:
+        raise ValueError("Stationary gyro bias requires a gravity alignment window")
     initialization_timestamp_ns = samples[0].timestamp_ns
     if gravity_alignment_window:
         if gravity_alignment_window < 10:
@@ -195,6 +198,7 @@ def run_synchronized_frames(
         estimator.initialize_from_stationary_imu(
             np.asarray([sample.linear_acceleration_m_s2 for sample in initial]),
             np.asarray([sample.angular_velocity_rad_s for sample in initial]),
+            estimate_gyro_bias=estimate_stationary_gyro_bias,
         )
     propagated = 0
     visual_count = 0
@@ -368,6 +372,7 @@ def run_euroc_sequence(
     rpe_delta: int = 1,
     with_scale: bool = False,
     gravity_alignment_window: int = 0,
+    estimate_stationary_gyro_bias: bool = False,
 ) -> EuRoCRunSummary:
     frames = read_camera_frames(sequence_root, camera=camera)
     imu_samples = read_imu_samples(sequence_root)
@@ -375,6 +380,7 @@ def run_euroc_sequence(
     summary = run_synchronized_frames(
         packets, output_dir, backend=backend, visual_provider=visual_provider,
         gravity_alignment_window=gravity_alignment_window,
+        estimate_stationary_gyro_bias=estimate_stationary_gyro_bias,
     )
     if not evaluate:
         return summary

@@ -94,6 +94,8 @@ def main() -> None:
     parser.add_argument("--stereo-rotation-std-rad", type=float, default=0.04, help="Stereo pose rotation residual standard deviation in radians")
     parser.add_argument('--correlation-aware', action='store_true', help='Experimental relative-pose stereo ESKF')
     parser.add_argument("--discrete-jacobian", action="store_true", help="Experimental exact discrete nominal-map covariance transition; legacy process noise")
+    parser.add_argument("--estimate-stationary-gyro-bias", action="store_true",
+                        help="Estimate gyro bias from the stationary gravity alignment prefix")
     args = parser.parse_args()
     if args.discrete_jacobian and args.correlation_aware:
         parser.error("--discrete-jacobian and --correlation-aware are separate experimental backends")
@@ -145,6 +147,7 @@ def main() -> None:
         rpe_delta=args.rpe_delta,
         with_scale=args.with_scale,
         gravity_alignment_window=args.gravity_align_window,
+        estimate_stationary_gyro_bias=args.estimate_stationary_gyro_bias,
     )
     print(json.dumps(summary.__dict__, indent=2, sort_keys=True))
 
