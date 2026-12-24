@@ -15,5 +15,5 @@ def test_stationary_bias_uses_only_supplied_prefix() -> None:
     b.initialize(0)
     a.initialize_from_stationary_imu(accel[:10], gyro[:10], estimate_gyro_bias=True)
     b.initialize_from_stationary_imu(accel[:10], changed[:10], estimate_gyro_bias=True)
-    np.testing.assert_allclose(a.state.gyro_bias, bias)
-    np.testing.assert_allclose(b.state.gyro_bias, bias)
+    np.testing.assert_allclose(a.snapshot().gyro_bias, bias)
+    np.testing.assert_allclose(b.snapshot().gyro_bias, bias)
