@@ -68,3 +68,41 @@ def fit_gyro_bias(
         solver_success=bool(result.success),
         edge_count=len(checked),
     )
+
+
+def assess_gyro_bias_fit(
+    fit: GyroBiasFit,
+    *,
+    min_singular_value: float,
+    max_condition_number: float,
+    max_residual_rmse_rad: float,
+    max_abs_bias_rps: float,
+) -> tuple[bool, str]:
+    """Screen a fit using caller-declared development thresholds.
+
+    This is a local sensitivity screen, not proof of joint observability.
+    """
+    limits = np.array([
+        min_singular_value, max_condition_number,
+        max_residual_rmse_rad, max_abs_bias_rps,
+    ])
+    if not np.all(np.isfinite(limits)) or np.any(limits <= 0) or max_condition_number < 1:
+        raise ValueError("Invalid acceptance thresholds")
+    singular = np.asarray(fit.jacobian_singular_values)
+    bias = np.asarray(fit.bias_rps)
+    if not fit.solver_success:
+        return False, "solver_failure"
+    if (singular.shape != (3,) or bias.shape != (3,)
+            or not np.all(np.isfinite(singular)) or not np.all(np.isfinite(bias))
+            or not np.isfinite(fit.residual_rmse_rad) or fit.residual_rmse_rad < 0
+            or fit.edge_count < 3):
+        return False, "invalid_fit"
+    if np.min(singular) < min_singular_value:
+        return False, "insufficient_sensitivity"
+    if np.max(singular) / np.min(singular) > max_condition_number:
+        return False, "ill_conditioned"
+    if fit.residual_rmse_rad > max_residual_rmse_rad:
+        return False, "excessive_residual"
+    if np.max(np.abs(bias)) >= max_abs_bias_rps:
+        return False, "bias_limit"
+    return True, "accepted_local_screen"
