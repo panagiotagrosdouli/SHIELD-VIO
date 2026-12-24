@@ -1,8 +1,13 @@
 """Synthetic translation initialization regression tests."""
 import numpy as np
+import pytest
 from scipy.spatial.transform import Rotation
 
-from shield_vio.estimation.translation_initializer import fit_translation
+from shield_vio.estimation.translation_initializer import (
+    TranslationFit,
+    assess_translation_fit,
+    fit_translation,
+)
 
 
 def test_translation_recovery_and_degeneracy() -> None:
@@ -61,3 +66,28 @@ def test_gravity_constrained_fit() -> None:
             np.testing.assert_allclose(fit.velocity_mps, velocity, atol=1e-6)
             np.testing.assert_allclose(fit.gravity_mps2, gravity, atol=1e-6)
             np.testing.assert_allclose(fit.accel_bias_mps2, bias, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("rank", "gravity", "speed", "bias", "rmse", "expected"),
+    [
+        (8, 9.81, 1, 0.1, 0.001, "accepted_local_screen"),
+        (6, 9.81, 1, 0.1, 0.001, "insufficient_sensitivity"),
+        (8, 8.0, 1, 0.1, 0.001, "gravity_magnitude"),
+        (8, 9.81, 20, 0.1, 0.001, "speed_limit"),
+        (8, 9.81, 1, 3, 0.001, "accel_bias_limit"),
+        (8, 9.81, 1, 0.1, 0.5, "excessive_residual"),
+        (8, 9.81, 1, 0.1, np.nan, "invalid_fit"),
+    ],
+)
+def test_translation_acceptance(rank, gravity, speed, bias, rmse, expected) -> None:
+    fit = TranslationFit(
+        np.array([speed, 0, 0]), np.array([0, 0, -gravity]),
+        np.array([bias, 0, 0]), np.ones(8), rank, rmse, True, True,
+    )
+    accepted, reason = assess_translation_fit(
+        fit, min_singular_value=0.1, max_condition_number=10,
+        max_position_rmse_m=0.01, max_speed_mps=5, max_accel_bias_mps2=1,
+    )
+    assert reason == expected
+    assert accepted == (expected == "accepted_local_screen")
