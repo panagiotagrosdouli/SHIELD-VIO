@@ -41,6 +41,7 @@ def evaluate(edges: Path, groundtruth: Path, max_gap_s: float = 0.02) -> dict:
 
     total = missing = unmatched = 0
     translation, rotation = [], []
+    rotation_residuals = []
     segments = []
     chain = np.eye(4)
     segment_start = last_end = None
@@ -82,7 +83,9 @@ def evaluate(edges: Path, groundtruth: Path, max_gap_s: float = 0.02) -> dict:
             }
             reference = np.linalg.solve(a, b)
             translation.append(float(np.linalg.norm(estimated[:3, 3] - reference[:3, 3])))
-            rotation.append(float(np.degrees(Rotation.from_matrix(reference[:3, :3].T @ estimated[:3, :3]).magnitude())))
+            residual_rotation = Rotation.from_matrix(reference[:3, :3].T @ estimated[:3, :3])
+            rotation.append(float(np.degrees(residual_rotation.magnitude())))
+            rotation_residuals.append(np.degrees(residual_rotation.as_rotvec()))
     def rmse(values: list[float]) -> float | None:
         return float(np.sqrt(np.mean(np.square(values)))) if values else None
 
@@ -90,6 +93,9 @@ def evaluate(edges: Path, groundtruth: Path, max_gap_s: float = 0.02) -> dict:
         "confirmatory": False, "total_edges": total, "missing_edges": missing,
         "unmatched_accepted_edges": unmatched, "evaluated_edges": len(translation),
         "evaluated_fraction": len(translation) / total if total else None,
+        "rotation_residual_frame": "reference current body tangent",
+        "rotation_residual_mean_deg_xyz": np.mean(rotation_residuals, axis=0).tolist() if rotation_residuals else None,
+        "rotation_residual_rmse_deg_xyz": np.sqrt(np.mean(np.square(rotation_residuals), axis=0)).tolist() if rotation_residuals else None,
         "contiguous_segment_count": len(segments),
         "contiguous_segments": segments,
         "translation_rmse_m": rmse(translation), "rotation_rmse_deg": rmse(rotation),
