@@ -9,6 +9,7 @@ import pytest
 
 from shield_vio.backends.base import EstimatorState
 from shield_vio.backends.correlation_aware_eskf import CorrelationAwareESKFBackend
+from shield_vio.backends.eskf import ESKFBackend
 from shield_vio.datasets.euroc import CameraFrame, ImuSample, SynchronizedFrame
 from shield_vio.experiments.euroc_runner import (
     evaluate_run_artifacts,
@@ -304,4 +305,37 @@ def test_gravity_initialization_rejects_insufficient_prefix(tmp_path: Path) -> N
     with pytest.raises(ValueError, match="Not enough IMU samples"):
         run_synchronized_frames(
             _packets(tmp_path), tmp_path / "short", gravity_alignment_window=10,
+        )
+
+
+def test_runner_stationary_bias_opt_in(tmp_path: Path) -> None:
+    bias = np.array([0.02, -0.01, 0.03])
+    packets = [
+        SynchronizedFrame(
+            frame=CameraFrame(i * 10_000_000, i * 0.01, tmp_path / f"{i}.png"),
+            imu_samples=(ImuSample(
+                timestamp_ns=i * 10_000_000,
+                timestamp_s=i * 0.01,
+                angular_velocity_rad_s=bias.copy(),
+                linear_acceleration_m_s2=np.array([0.0, 0.0, 9.81]),
+            ),),
+        )
+        for i in range(1, 21)
+    ]
+    backend = ESKFBackend()
+    summary = run_synchronized_frames(
+        packets, tmp_path / "bias", backend=backend,
+        gravity_alignment_window=10, estimate_stationary_gyro_bias=True,
+    )
+    assert summary.trajectory_rows == 11
+    np.testing.assert_allclose(backend.snapshot().gyro_bias, bias, atol=1e-12)
+    np.testing.assert_allclose(backend.snapshot().orientation_wxyz, [1, 0, 0, 0], atol=1e-8)
+    np.testing.assert_allclose(backend.snapshot().position, 0, atol=1e-8)
+
+
+def test_runner_bias_requires_stationary_window(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="requires a gravity alignment window"):
+        run_synchronized_frames(
+            _packets(tmp_path), tmp_path / "invalid-bias",
+            estimate_stationary_gyro_bias=True,
         )
