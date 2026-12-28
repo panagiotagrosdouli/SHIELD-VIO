@@ -5,7 +5,7 @@ set -eo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 launch_root="$root/shield_vio/ros2"
 if [[ "${SHIELD_VIO_INSTALLED:-0}" == 1 ]]; then launch_root="$root/launch"; fi
-if [[ $# < 4 ]]; then echo "usage: $0 clean|fault|manual baseline|shield OUTPUT OPENVINS_WS [--interactive] [--stereo] [--scene=indoor] [--fault-profile=combined|camera|imu] [--obstacle=moving|parked] [--smoke]"; exit 2; fi
+if [[ $# < 4 ]]; then echo "usage: $0 clean|fault|manual baseline|shield OUTPUT OPENVINS_WS [--interactive] [--stereo] [--scene=indoor|warehouse] [--fault-profile=combined|camera|imu] [--obstacle=moving|parked] [--smoke]"; exit 2; fi
 condition="$1"; mode="$2"; out="$(realpath -m "$3")"; ws="$4"
 shift 4
 interactive=false; frontend=openvins; scene=lab; fault_profile=combined; obstacle=moving; smoke=false
@@ -48,6 +48,7 @@ if [[ -n "$(ros2 node list --no-daemon)" ]]; then echo "ROS domain not empty"; e
 appearance_seed="${SHIELD_MISSION_SEED:-1729}"
 world_builder=scripts.build_gazebo_mission_world
 if [[ "$scene" == indoor ]]; then world_builder=scripts.build_gazebo_indoor_world; fi
+if [[ "$scene" == warehouse ]]; then world_builder=scripts.build_gazebo_warehouse_world; fi
 /usr/bin/python3 -m "$world_builder" --output "$out/world.sdf" --seed "$appearance_seed"
 if [[ "$scene" == indoor ]]; then
   /usr/bin/python3 -m scripts.indoor_run_manifest --output "$out" --condition "$condition" \
