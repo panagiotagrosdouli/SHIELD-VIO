@@ -353,7 +353,19 @@ def main():
                                 epoch=recovery_epoch, odom_stamp_ns=latest_odom_stamp,
                                 tf_stamp_ns=latest_tf_stamp)
                         cancel = active.cancel_goal_async()
-                        cancelled = spin_until(cancel.done, time.monotonic()+10)
+                        cancelled = False
+                        if spin_until(cancel.done, time.monotonic()+10):
+                            response = cancel.result()
+                            if response is not None and response.goals_canceling:
+                                if spin_until(done.done, time.monotonic()+10):
+                                    terminal = done.result()
+                                    cancelled = (terminal is not None and
+                                                 terminal.status == GoalStatus.STATUS_CANCELED)
+                        if not cancelled:
+                            entry.update(status="cancel_unconfirmed", end_ns=now())
+                            result["error"] = "Nav2 cancellation not confirmed"
+                            mission_aborted = True
+                            break
                         if recovery is not None and recovery_token is not None:
                             recovery.confirm_cancel(time.monotonic(), recovery_token,
                                                     cancelled=cancelled,
