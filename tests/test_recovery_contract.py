@@ -26,9 +26,11 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(r.ready_for_replan(8., token, supervisor_state="RUN", health_ok=False))
         self.assertFalse(r.ready_for_replan(9., token, supervisor_state="INDEPENDENT_STOP",
                                             health_ok=True))
-        self.assertTrue(r.ready_for_replan(11., token, supervisor_state="INDEPENDENT_STOP",
-                                           health_ok=True))
-        self.assertTrue(r.acknowledge_replan(11., token, goal="goal-a"))
+        self.assertFalse(r.ready_for_replan(11., token, supervisor_state="INDEPENDENT_STOP",
+                                            health_ok=True))
+        self.assertFalse(r.ready_for_replan(12., token, supervisor_state="IDLE_READY", health_ok=True))
+        self.assertTrue(r.ready_for_replan(14., token, supervisor_state="IDLE_READY", health_ok=True))
+        self.assertTrue(r.acknowledge_replan(14., token, goal="goal-a"))
         self.assertTrue(r.motion_allowed)
 
     def test_runtime_coordinator_rejects_wrong_epoch_and_goal(self):
