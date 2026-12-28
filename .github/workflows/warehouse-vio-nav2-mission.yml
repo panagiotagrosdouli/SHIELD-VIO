@@ -79,7 +79,6 @@ jobs:
       - name: Run real warehouse OpenVINS + Nav2 smoke
         run: |
           set +e
-          mkdir -p results/warehouse-vio-nav2
           bash scripts/run_live_vio_mission.sh clean shield results/warehouse-vio-nav2 /tmp/openvins_ws --scene=warehouse --smoke
           rc=$?
           printf '%s' "$rc" > results/warehouse-vio-nav2/runner_exit_code.txt
