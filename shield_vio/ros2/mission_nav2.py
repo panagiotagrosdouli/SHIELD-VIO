@@ -19,7 +19,7 @@ def _goal_interlock_reason(supervisor_state):
     may arrive after the Nav2 action server. Once a concrete state is seen,
     only RUN and SLOW may keep a goal active.
     """
-    if supervisor_state == "UNKNOWN" or supervisor_state in _MOTION_PERMITTED_STATES:
+    if supervisor_state in ("UNKNOWN", "IDLE_READY") or supervisor_state in _MOTION_PERMITTED_STATES:
         return None
     return f"supervisor state {supervisor_state!r} is not motion-permitted"
 
@@ -401,7 +401,7 @@ def main():
                     record["succeeded"] = True
                     break
                 # Automatic replanning after failure; supervisor retains motion authority.
-                if not spin_until(lambda: state in ("RUN","SLOW","INDEPENDENT_STOP"),
+                if not spin_until(lambda: state in ("RUN","SLOW","IDLE_READY"),
                                   min(wall_end,time.monotonic()+45), sim_end):
                     break
             if not record["succeeded"]:
