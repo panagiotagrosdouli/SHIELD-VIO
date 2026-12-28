@@ -69,8 +69,8 @@ class Supervisor:
 
     def step(self, now, command, scan_ok, sensor_ok, map_ok, score, odom_consistent=True):
         # Independent collision/watchdog guard is identical in both arms.
-        if (not scan_ok or command is None or not math.isfinite(now)
-                or not all(math.isfinite(x) for x in command)):
+        if (not scan_ok or not math.isfinite(now)
+                or (command is not None and not all(math.isfinite(x) for x in command))):
             self.healthy_since = None
             return 0., 0., "INDEPENDENT_STOP"
         if self.shield:
@@ -84,6 +84,10 @@ class Supervisor:
                 self.healthy_since = now
             if now - self.healthy_since < 2:
                 return 0., 0., "RECOVERY_DWELL"
+        # A healthy idle robot must remain stopped, but a missing command is
+        # not a localization fault. Preserve the watchdog's zero output.
+        if command is None:
+            return 0., 0., "IDLE_READY"
         scale = .4 if self.shield and score >= .4 else 1.
         return (max(-.15, min(.15, command[0])) * scale,
                 max(-.5, min(.5, command[1])) * scale,
