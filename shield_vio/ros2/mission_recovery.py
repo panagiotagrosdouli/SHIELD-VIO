@@ -101,14 +101,14 @@ class MissionRecoveryCoordinator:
     def ready_for_replan(self, wall, token, *, supervisor_state, health_ok=False):
         """Require healthy live signals while the robot remains stopped.
 
-        After cancellation, ``INDEPENDENT_STOP`` is expected because Nav2 is
+        After cancellation, ``IDLE_READY`` is expected when Nav2 is
         no longer publishing a command. Requiring RUN/SLOW here would create a
         circular gate. Motion remains disallowed until the new goal is
         accepted; health telemetry, not command presence, gates the replan.
         """
         if self.phase is not Phase.TRANSFER_PENDING:
             return self.phase is Phase.REPLAN_PENDING
-        if supervisor_state not in _STOP_STATES | _MOTION_STATES or not health_ok:
+        if supervisor_state not in _MOTION_STATES | {"IDLE_READY"} or not health_ok:
             self.stable_since = None
             return False
         if self.stable_since is None:
