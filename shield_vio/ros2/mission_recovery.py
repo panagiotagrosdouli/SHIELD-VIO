@@ -11,7 +11,7 @@ from shield_vio.ros2.recovery_contract import Phase, RecoveryContract
 
 
 _STOP_STATES = frozenset(("INDEPENDENT_STOP", "HOLD_DIVERGENCE", "HOLD_RELOCALIZE",
-                          "RECOVERY_DWELL", "OPERATOR_HOLD"))
+                          "RECOVERY_DWELL", "OPERATOR_HOLD", "WAIT_COMMAND", "IDLE_READY"))
 _MOTION_STATES = frozenset(("RUN", "SLOW"))
 
 
@@ -101,14 +101,14 @@ class MissionRecoveryCoordinator:
     def ready_for_replan(self, wall, token, *, supervisor_state, health_ok=False):
         """Require healthy live signals while the robot remains stopped.
 
-        After cancellation, ``IDLE_READY`` is expected when Nav2 is
+        After cancellation, ``WAIT_COMMAND`` or ``IDLE_READY`` is expected when Nav2 is
         no longer publishing a command. Requiring RUN/SLOW here would create a
         circular gate. Motion remains disallowed until the new goal is
         accepted; health telemetry, not command presence, gates the replan.
         """
         if self.phase is not Phase.TRANSFER_PENDING:
             return self.phase is Phase.REPLAN_PENDING
-        if supervisor_state not in _MOTION_STATES | {"IDLE_READY"} or not health_ok:
+        if supervisor_state not in _MOTION_STATES | {"IDLE_READY", "WAIT_COMMAND"} or not health_ok:
             self.stable_since = None
             return False
         if self.stable_since is None:
