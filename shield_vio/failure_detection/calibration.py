@@ -34,12 +34,14 @@ class PlattCalibrator:
         penalty = np.diag([0.0, self.l2])
         def objective(w: np.ndarray) -> float:
             z = design @ w
-            return float(np.sum(np.logaddexp(0.0, z) - y * z) + 0.5 * w @ penalty @ w)
+            return float(np.sum(np.logaddexp(0.0, np.where(y == 1, -z, z))) + 0.5 * w @ penalty @ w)
 
         for _ in range(self.max_iterations):
-            fitted = _sigmoid(design @ weights)
-            gradient = design.T @ (fitted - y) + penalty @ weights
-            variance = np.maximum(fitted * (1.0 - fitted), 1e-8)
+            z = design @ weights
+            tail = np.exp(-np.abs(z))
+            variance = tail / (1.0 + tail) ** 2
+            residual = np.where(y == 1, -_sigmoid(-z), _sigmoid(z))
+            gradient = design.T @ residual + penalty @ weights
             hessian = design.T @ (variance[:, None] * design) + penalty
             step = np.linalg.solve(hessian, gradient)
             if float(np.linalg.norm(step)) <= self.tolerance:
@@ -97,5 +99,5 @@ def _logit(probabilities: np.ndarray) -> np.ndarray:
 
 
 def _sigmoid(values: np.ndarray) -> np.ndarray:
-    clipped = np.clip(values, -40.0, 40.0)
-    return 1.0 / (1.0 + np.exp(-clipped))
+    tail = np.exp(-np.abs(values))
+    return np.where(values >= 0, 1.0 / (1.0 + tail), tail / (1.0 + tail))
