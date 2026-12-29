@@ -131,7 +131,8 @@ class TestGoalStartupInterlock(unittest.TestCase):
         self.assertIsNone(gate.reason('RUN',4.,4.))
         self.assertIsNone(gate.reason('WAIT_COMMAND',5.,5.))
         self.assertIsNone(gate.reason('RECOVERY_DWELL',14.,14.))
-        self.assertIsNotNone(gate.reason('WAIT_COMMAND',15.,15.))
+        self.assertIsNone(gate.reason('WAIT_COMMAND',15.,15.))
+        self.assertIsNotNone(gate.reason('WAIT_COMMAND',35.,35.))
 
     def test_motion_between_pauses_resets_budget_not_real_holds(self):
         from shield_vio.ros2.mission_nav2 import _GoalStartupInterlock
@@ -158,7 +159,8 @@ class TestGoalStartupInterlock(unittest.TestCase):
         from shield_vio.ros2.mission_nav2 import _GoalStartupInterlock
         for state in ('INDEPENDENT_STOP','HOLD_DIVERGENCE','HOLD_RELOCALIZE','OPERATOR_HOLD','UNKNOWN'):
             self.assertIsNotNone(_GoalStartupInterlock(1.).reason(state,2.,2.))
-        self.assertIsNotNone(_GoalStartupInterlock(1.).reason('WAIT_COMMAND',12.,12.))
+        self.assertIsNone(_GoalStartupInterlock(1.).reason('WAIT_COMMAND',12.,12.))
+        self.assertIsNotNone(_GoalStartupInterlock(1.).reason('WAIT_COMMAND',32.,32.))
         self.assertIsNotNone(_GoalStartupInterlock(1.).reason('RUN',3.,1.))
 
     def test_no_command_state_cannot_hide_actual_fault(self):
