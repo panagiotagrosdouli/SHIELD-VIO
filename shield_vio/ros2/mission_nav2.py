@@ -45,7 +45,7 @@ class _GoalStartupInterlock:
     completes its action. A continuous pause shares one wall-clock budget;
     switching between the two zero states cannot extend it.
     """
-    def __init__(self,started_wall,timeout_s=10.):
+    def __init__(self,started_wall,timeout_s=30.):
         if not math.isfinite(started_wall) or not math.isfinite(timeout_s) or timeout_s<=0:
             raise ValueError('invalid zero-command budget')
         self.timeout_s=timeout_s
