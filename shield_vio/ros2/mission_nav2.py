@@ -9,6 +9,8 @@ from shield_vio.ros2.simulation_profiles import SCENES, goal_route
 
 
 _MOTION_PERMITTED_STATES = frozenset(("RUN", "SLOW"))
+_RECOVERY_READY_STATES = frozenset(("RUN", "SLOW", "WAIT_COMMAND", "RECOVERY_DWELL"))
+_RECOVERABLE_INTERLOCK_STATES = frozenset(("HOLD_RELOCALIZE", "HOLD_DIVERGENCE"))
 
 
 def _goal_interlock_reason(supervisor_state):
@@ -21,6 +23,18 @@ def _goal_interlock_reason(supervisor_state):
     if supervisor_state == "UNKNOWN" or supervisor_state in _MOTION_PERMITTED_STATES:
         return None
     return f"supervisor state {supervisor_state!r} is not motion-permitted"
+
+
+def _can_replan_after_interlock(state, cancellation):
+    """Allow a new Nav2 goal only after an observed, terminal safe stop.
+
+    A SHIELD health hold is recoverable: the active goal must be cancelled,
+    the cancellation must reach a terminal state, and health must return to a
+    zero-command or motion-permitted state before a fresh goal is sent.  This
+    helper deliberately excludes independent and operator stops, which need
+    an explicit higher-level decision instead of automatic motion recovery.
+    """
+    return bool(cancellation.get("cancel_confirmed")) and state in _RECOVERABLE_INTERLOCK_STATES
 
 
 class _GoalStartupInterlock:
@@ -189,7 +203,7 @@ def main():
     node.create_subscription(String, "/mission/supervisor_state", supervisor, 10)
     result = {"interactive": args.interactive, "goal_count": 0 if args.interactive else len(goals),
               "goals": [], "mission_started": False, "confirmatory": False,
-              "recovery_required": False}
+              "recovery_required": False, "recovery_attempts": 0}
     result["scene"] = args.scene
     active = None
     active_result = None
@@ -340,6 +354,23 @@ def main():
                         if cancellation["terminal_confirmed"]:
                             active = None
                             active_result = None
+                        if _can_replan_after_interlock(observed_state, cancellation):
+                            # Keep the robot stopped while the causal health
+                            # gate recovers.  WAIT_COMMAND/RECOVERY_DWELL are
+                            # valid here because no new goal has been sent.
+                            recovery_deadline = min(wall_end, time.monotonic()+45.)
+                            recovered = spin_until(
+                                lambda: state in _RECOVERY_READY_STATES,
+                                recovery_deadline, sim_end)
+                            if recovered:
+                                result["recovery_attempts"] += 1
+                                entry["recovery_ready_state"] = state
+                                entry["recovery_ready_ns"] = now()
+                                active = None
+                                active_result = None
+                                # Re-send the same map-frame goal.  The old
+                                # goal is never resumed after cancellation.
+                                continue
                         mission_aborted = True
                         break
                     rclpy.spin_once(node, timeout_sec=.1)
