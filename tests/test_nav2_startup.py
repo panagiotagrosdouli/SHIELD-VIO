@@ -4,7 +4,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from shield_vio.ros2.mission_nav2 import (_ManagedStartup, _can_replan_after_interlock,
-                                          _goal_interlock_reason, _startup_inputs_ready)
+                                          _goal_interlock_reason, _startup_inputs_ready,
+                                          _supervisor_inputs_ready)
 
 
 class TestStartup(unittest.TestCase):
@@ -23,6 +24,15 @@ class TestStartup(unittest.TestCase):
         for name in valid:
             with self.subTest(missing=name):
                 self.assertFalse(_startup_inputs_ready({**valid, name: 0}))
+
+    def test_requires_fresh_healthy_supervisor_before_first_goal(self):
+        valid = dict(supervisor_state="WAIT_COMMAND", supervisor_state_fresh=True,
+                     health_scan_ok=True, health_sensor_ok=True, health_map_ok=True)
+        self.assertTrue(_supervisor_inputs_ready(valid))
+        for name in valid:
+            with self.subTest(missing=name):
+                broken = {**valid, name: False if name != "supervisor_state" else "INDEPENDENT_STOP"}
+                self.assertFalse(_supervisor_inputs_ready(broken))
 
     def test_waits_until_inputs_and_manager_ready_then_requests_once(self):
         startup = _ManagedStartup()
