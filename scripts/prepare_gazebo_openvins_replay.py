@@ -123,23 +123,26 @@ def configure(template, output):
     fixed = {"calib_cam_extrinsics": "false", "calib_cam_intrinsics": "false",
              "calib_cam_timeoffset": "false", "try_zupt": "true", "zupt_only_at_beginning": "true",
              "init_imu_thresh": "0.1", "num_opencv_threads": "1",
-             # Gazebo's <imu/> sensor has no stochastic noise model.  Do not
-             # silently inherit the EuRoC noise densities from the upstream
-             # template: they are materially larger than this simulator's
-             # measured sensor model and make the live filter over-diffuse
-             # during the long Nav2 circuit.
-             "accelerometer_noise_density": "1.0e-5",
-             "accelerometer_random_walk": "1.0e-6",
-             "gyroscope_noise_density": "1.0e-6",
-             "gyroscope_random_walk": "1.0e-7"}
+             }
     for key, value in fixed.items():
         config, count = re.subn(rf"(?m)^{key}:.*$", f"{key}: {value}", config)
         if count != 1:
             raise ValueError(f"missing upstream config key: {key}")
     (dest / "estimator_config.yaml").write_text(config)
-    # Keep the upstream calibration matrix; the stochastic densities above are
-    # the explicit simulator calibration for the noiseless Gazebo IMU.
-    shutil.copyfile(template / "kalibr_imu_chain.yaml", dest / "kalibr_imu_chain.yaml")
+    # Gazebo's <imu/> sensor has no stochastic noise model.  Do not silently
+    # inherit the EuRoC densities from the upstream IMU template: they are
+    # materially larger than this simulator's measured sensor model.
+    imu_config = (template / "kalibr_imu_chain.yaml").read_text()
+    for key, value in {
+        "accelerometer_noise_density": "1.0e-5",
+        "accelerometer_random_walk": "1.0e-6",
+        "gyroscope_noise_density": "1.0e-6",
+        "gyroscope_random_walk": "1.0e-7",
+    }.items():
+        imu_config, count = re.subn(rf"(?m)^{key}:.*$", f"{key}: {value}", imu_config)
+        if count != 1:
+            raise ValueError(f"missing upstream IMU config key: {key}")
+    (dest / "kalibr_imu_chain.yaml").write_text(imu_config)
     lines = ["%YAML:1.0", ""]
     for i, side in enumerate(("left", "right")):
         camera = rig[side]
