@@ -9,6 +9,8 @@ from shield_vio.ros2.simulation_profiles import SCENES, goal_route
 
 
 _MOTION_PERMITTED_STATES = frozenset(("RUN", "SLOW"))
+_RECOVERY_READY_STATES = frozenset(("RUN", "SLOW", "WAIT_COMMAND", "RECOVERY_DWELL"))
+_RECOVERABLE_INTERLOCK_STATES = frozenset(("HOLD_RELOCALIZE", "HOLD_DIVERGENCE"))
 
 
 def _goal_interlock_reason(supervisor_state):
@@ -23,6 +25,18 @@ def _goal_interlock_reason(supervisor_state):
     return f"supervisor state {supervisor_state!r} is not motion-permitted"
 
 
+def _can_replan_after_interlock(state, cancellation):
+    """Allow a new Nav2 goal only after an observed, terminal safe stop.
+
+    A SHIELD health hold is recoverable: the active goal must be cancelled,
+    the cancellation must reach a terminal state, and health must return to a
+    zero-command or motion-permitted state before a fresh goal is sent.  This
+    helper deliberately excludes independent and operator stops, which need
+    an explicit higher-level decision instead of automatic motion recovery.
+    """
+    return bool(cancellation.get("cancel_confirmed")) and state in _RECOVERABLE_INTERLOCK_STATES
+
+
 class _GoalStartupInterlock:
     """Bounded healthy zero-command pauses; never forgive a real hold.
 
@@ -31,7 +45,7 @@ class _GoalStartupInterlock:
     completes its action. A continuous pause shares one wall-clock budget;
     switching between the two zero states cannot extend it.
     """
-    def __init__(self,started_wall,timeout_s=10.):
+    def __init__(self,started_wall,timeout_s=30.):
         if not math.isfinite(started_wall) or not math.isfinite(timeout_s) or timeout_s<=0:
             raise ValueError('invalid zero-command budget')
         self.timeout_s=timeout_s
@@ -189,7 +203,7 @@ def main():
     node.create_subscription(String, "/mission/supervisor_state", supervisor, 10)
     result = {"interactive": args.interactive, "goal_count": 0 if args.interactive else len(goals),
               "goals": [], "mission_started": False, "confirmatory": False,
-              "recovery_required": False}
+              "recovery_required": False, "recovery_attempts": 0}
     result["scene"] = args.scene
     active = None
     active_result = None
@@ -325,6 +339,7 @@ def main():
                 active_result = done
                 entry["goal_id"] = bytes(active.goal_id.uuid).hex()
                 startup_interlock=_GoalStartupInterlock(time.monotonic())
+                replan_after_recovery = False
                 while (rclpy.ok() and not done.done() and time.monotonic() < wall_end
                        and now() < sim_end):
                     observed_state = state
@@ -340,11 +355,34 @@ def main():
                         if cancellation["terminal_confirmed"]:
                             active = None
                             active_result = None
+                        if _can_replan_after_interlock(observed_state, cancellation):
+                            # Keep the robot stopped while the causal health
+                            # gate recovers.  WAIT_COMMAND/RECOVERY_DWELL are
+                            # valid here because no new goal has been sent.
+                            recovery_deadline = min(wall_end, time.monotonic()+45.)
+                            recovered = spin_until(
+                                lambda: state in _RECOVERY_READY_STATES,
+                                recovery_deadline, sim_end)
+                            if recovered:
+                                result["recovery_attempts"] += 1
+                                entry["recovery_ready_state"] = state
+                                entry["recovery_ready_ns"] = now()
+                                active = None
+                                active_result = None
+                                result.pop("error", None)
+                                # Re-send the same map-frame goal.  The old
+                                # goal is never resumed after cancellation.
+                                replan_after_recovery = True
+                                break
                         mission_aborted = True
                         break
                     rclpy.spin_once(node, timeout_sec=.1)
                 if mission_aborted:
                     break
+                if replan_after_recovery:
+                    # This continue belongs to the bounded goal-attempt loop,
+                    # not the action-monitoring loop above.
+                    continue
                 if not done.done():
                     cancellation = cancel_active(active, done)
                     entry.update(status="deadline", cancellation=cancellation, end_ns=now())
