@@ -75,7 +75,6 @@ def main():
     features = {"left": 0, "right": 0}
     covariance = float("inf")
     orb = cv2.ORB_create(nfeatures=200)
-    graph_allowed = True
     buffered = {s: {"image": {}, "info": {}} for s in features}
     graph_pubs = {}
     graph_last = -1
@@ -143,9 +142,12 @@ def main():
         for stamp in sorted(common):
             if stamp <= graph_last:
                 continue
-            # Graph admission uses current observed features, never the injection schedule.
-            # Do not freeze mapping merely because the map has not yet been initialized.
-            if args.mode == "baseline" or (graph_allowed and not divergence_hold() and min(features.values()) >= 20):
+            # Mapping is a recovery input, not motion authority. Keep feeding
+            # verified stereo pairs while SHIELD may hold the robot; otherwise a
+            # temporary health dip freezes RTAB-Map and leaves Nav2 on a stale map.
+            # The experimental divergence latch remains fail-closed and stops
+            # admitting frames once the odometry itself is declared inconsistent.
+            if not divergence_hold() and min(features.values()) >= 20:
                 for s in features:
                     for k in ("info", "image"):
                         graph_pubs[s][k].publish(buffered[s][k][stamp])
@@ -169,7 +171,7 @@ def main():
     node.create_subscription(Twist, "/cmd_vel", cmd, 10)
 
     def tick():
-        nonlocal graph_allowed, last_sim_time, last_clock_wall
+        nonlocal last_sim_time, last_clock_wall
         now = time.monotonic()
         t = node.get_clock().now().nanoseconds
         if t > last_sim_time:
@@ -179,7 +181,6 @@ def main():
         map_ok = fresh("map", now, t, 3.)
         scan_ok = clearance and fresh("scan", now, t) and now-last_clock_wall <= .5
         score = max(1-min(visual/60., 1.), min(covariance/1., 1.))
-        graph_allowed = sensor_ok and score < .8 and not divergence_hold()
         requested = command if now-cmd_wall <= .25 else None
         v, w, state = policy.step(now, requested, scan_ok, sensor_ok, map_ok, score,
                                   odom_consistent=not divergence_hold())

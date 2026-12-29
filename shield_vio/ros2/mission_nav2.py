@@ -196,6 +196,7 @@ def main():
     start_pub = node.create_publisher(UInt64, "/mission/start_ns", 10)
     map_ready = False
     last_readiness = {}
+    startup_health_since = None
     state = "UNKNOWN"
     state_wall = -math.inf
     health = {}
@@ -251,7 +252,7 @@ def main():
     origin = None
 
     def ready():
-        nonlocal origin
+        nonlocal origin, startup_health_since
         wall = time.monotonic()
         last_readiness.update(map_ready=map_ready, action_server=client.server_is_ready(),
                               clock_ns=now(), fault_relay=start_pub.get_subscription_count(),
@@ -307,8 +308,19 @@ def main():
                               health_scan_ok=health.get("scan_ok", False),
                               health_sensor_ok=health.get("sensor_ok", False),
                               health_map_ok=health.get("map_ok", False))
-        return bool(inputs_ready and active_fresh and last_readiness["action_server"]
-                    and _supervisor_inputs_ready(last_readiness))
+        ready_now = bool(inputs_ready and active_fresh and last_readiness["action_server"]
+                         and _supervisor_inputs_ready(last_readiness))
+        if not ready_now:
+            startup_health_since = None
+            return False
+        # A single healthy telemetry sample is not enough to start motion:
+        # OpenVINS and RTAB-Map must remain jointly healthy for a bounded
+        # wall-clock window so Nav2 cannot launch its first goal during
+        # estimator initialization.
+        if startup_health_since is None:
+            startup_health_since = wall
+            return False
+        return wall - startup_health_since >= 5.0
 
     try:
         if not spin_until(ready, time.monotonic()+180):
