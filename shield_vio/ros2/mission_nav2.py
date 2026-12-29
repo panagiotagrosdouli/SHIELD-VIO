@@ -9,7 +9,7 @@ from shield_vio.ros2.simulation_profiles import SCENES, goal_route
 
 
 _MOTION_PERMITTED_STATES = frozenset(("RUN", "SLOW"))
-_RECOVERY_READY_STATES = frozenset(("RUN", "SLOW", "WAIT_COMMAND", "RECOVERY_DWELL"))
+_RECOVERY_READY_STATES = frozenset(("RUN", "SLOW", "WAIT_COMMAND"))
 _RECOVERABLE_INTERLOCK_STATES = frozenset(("HOLD_RELOCALIZE", "HOLD_DIVERGENCE"))
 
 
@@ -357,8 +357,10 @@ def main():
                             active_result = None
                         if _can_replan_after_interlock(observed_state, cancellation):
                             # Keep the robot stopped while the causal health
-                            # gate recovers.  WAIT_COMMAND/RECOVERY_DWELL are
-                            # valid here because no new goal has been sent.
+                            # gate recovers.  WAIT_COMMAND is valid here
+                            # because no new goal has been sent; RECOVERY_DWELL
+                            # is intentionally excluded so we do not replan
+                            # repeatedly inside the same dwell interval.
                             recovery_deadline = min(wall_end, time.monotonic()+45.)
                             recovered = spin_until(
                                 lambda: state in _RECOVERY_READY_STATES,
