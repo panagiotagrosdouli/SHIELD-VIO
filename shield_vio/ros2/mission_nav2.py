@@ -389,7 +389,10 @@ def main():
                             # because no new goal has been sent; RECOVERY_DWELL
                             # is intentionally excluded so we do not replan
                             # repeatedly inside the same dwell interval.
-                            recovery_deadline = min(wall_end, time.monotonic()+45.)
+                            # OpenVINS/Gazebo can run slower than real time in
+                            # a constrained CI container. Keep the robot stopped
+                            # while allowing enough wall time for health recovery.
+                            recovery_deadline = min(wall_end, time.monotonic()+120.)
                             recovered = spin_until(
                                 lambda: state in _RECOVERY_READY_STATES,
                                 recovery_deadline, sim_end)
