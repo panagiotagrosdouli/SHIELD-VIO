@@ -122,13 +122,23 @@ def configure(template, output):
     config = (template / "estimator_config.yaml").read_text()
     fixed = {"calib_cam_extrinsics": "false", "calib_cam_intrinsics": "false",
              "calib_cam_timeoffset": "false", "try_zupt": "true", "zupt_only_at_beginning": "true",
-             "init_imu_thresh": "0.1", "num_opencv_threads": "1"}
+             "init_imu_thresh": "0.1", "num_opencv_threads": "1",
+             # Gazebo's <imu/> sensor has no stochastic noise model.  Do not
+             # silently inherit the EuRoC noise densities from the upstream
+             # template: they are materially larger than this simulator's
+             # measured sensor model and make the live filter over-diffuse
+             # during the long Nav2 circuit.
+             "accelerometer_noise_density": "1.0e-5",
+             "accelerometer_random_walk": "1.0e-6",
+             "gyroscope_noise_density": "1.0e-6",
+             "gyroscope_random_walk": "1.0e-7"}
     for key, value in fixed.items():
         config, count = re.subn(rf"(?m)^{key}:.*$", f"{key}: {value}", config)
         if count != 1:
             raise ValueError(f"missing upstream config key: {key}")
     (dest / "estimator_config.yaml").write_text(config)
-    # Nominal algorithm noise values from upstream, not fitted to the noiseless simulator.
+    # Keep the upstream calibration matrix; the stochastic densities above are
+    # the explicit simulator calibration for the noiseless Gazebo IMU.
     shutil.copyfile(template / "kalibr_imu_chain.yaml", dest / "kalibr_imu_chain.yaml")
     lines = ["%YAML:1.0", ""]
     for i, side in enumerate(("left", "right")):
