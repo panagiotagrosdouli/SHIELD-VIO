@@ -17,7 +17,6 @@ def test_gazebo_openvins_config_uses_simulator_imu_noise(tmp_path):
         "accelerometer_random_walk: 3.0e-3",
         "gyroscope_noise_density: 1.6968e-4",
         "gyroscope_random_walk: 1.9393e-5", ""]))
-    (template / "kalibr_imu_chain.yaml").write_text("imu template\n")
     matrix = [[1., 0., 0., 0.], [0., 1., 0., 0.],
               [0., 0., 1., 0.], [0., 0., 0., 1.]]
     (output / "replay_input.json").parent.mkdir()
