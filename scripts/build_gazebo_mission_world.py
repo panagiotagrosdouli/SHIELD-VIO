@@ -54,7 +54,7 @@ def build(base, output, seed=1729):
     # the default route intentionally drive into a collision envelope.  This is a
     # scene-design constraint, not a bypass of the independent LiDAR stop.
     world.append(ET.fromstring("""
-    <model name="crossing_obstacle"><pose>2.8 2 0.4 0 0 0</pose>
+    <model name="crossing_obstacle"><pose>4.0 2 0.4 0 0 0</pose>
       <link name="anchor"><inertial><mass>1</mass><inertia><ixx>1</ixx><iyy>1</iyy><izz>1</izz></inertia></inertial></link>
       <joint name="anchor_world" type="fixed"><parent>world</parent><child>anchor</child></joint>
       <link name="block"><inertial><mass>2</mass><inertia><ixx>0.1</ixx><iyy>0.1</iyy><izz>0.1</izz></inertia></inertial>
