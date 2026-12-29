@@ -64,7 +64,11 @@ jobs:
       run:
         shell: bash
     env:
-      SHIELD_LIVE_ODOM_GUARD: ${{ github.event_name != 'workflow_dispatch' && '1' || (inputs.odom_guard && '1' || '0') }}
+      # The divergence latch is an experimental policy, not part of the
+      # default paired mission. Keep it opt-in so the matched run evaluates
+      # the core SHIELD supervisor and recovery path; dispatch can still
+      # exercise the stricter latch explicitly.
+      SHIELD_LIVE_ODOM_GUARD: ${{ github.event_name == 'workflow_dispatch' && inputs.odom_guard && '1' || '0' }}
       SHIELD_MISSION_SEED: ${{ matrix.seed }}
       OPENVINS_REVISION: 69488123ed9362dd44b6f28e7f4680abbff1442b
     steps:
