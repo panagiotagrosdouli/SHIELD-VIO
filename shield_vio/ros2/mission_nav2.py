@@ -339,6 +339,7 @@ def main():
                 active_result = done
                 entry["goal_id"] = bytes(active.goal_id.uuid).hex()
                 startup_interlock=_GoalStartupInterlock(time.monotonic())
+                replan_after_recovery = False
                 while (rclpy.ok() and not done.done() and time.monotonic() < wall_end
                        and now() < sim_end):
                     observed_state = state
@@ -368,14 +369,20 @@ def main():
                                 entry["recovery_ready_ns"] = now()
                                 active = None
                                 active_result = None
+                                result.pop("error", None)
                                 # Re-send the same map-frame goal.  The old
                                 # goal is never resumed after cancellation.
-                                continue
+                                replan_after_recovery = True
+                                break
                         mission_aborted = True
                         break
                     rclpy.spin_once(node, timeout_sec=.1)
                 if mission_aborted:
                     break
+                if replan_after_recovery:
+                    # This continue belongs to the bounded goal-attempt loop,
+                    # not the action-monitoring loop above.
+                    continue
                 if not done.done():
                     cancellation = cancel_active(active, done)
                     entry.update(status="deadline", cancellation=cancellation, end_ns=now())
