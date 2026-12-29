@@ -134,7 +134,8 @@ def configure(template, output):
     (dest / "estimator_config.yaml").write_text(config)
     # Gazebo's <imu/> sensor has no stochastic noise model.  Do not silently
     # inherit the EuRoC densities from the upstream IMU template: they are
-    # materially larger than this simulator's measured sensor model.
+    # materially larger than this simulator's measured sensor model. Preserve
+    # the upstream indentation so nested imu0 YAML remains valid.
     imu_config = (template / "kalibr_imu_chain.yaml").read_text()
     for key, value in {
         "accelerometer_noise_density": "1.0e-5",
