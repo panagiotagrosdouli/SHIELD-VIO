@@ -9,6 +9,8 @@ on:
       - 'scripts/patch_openvins_jazzy.py'
       - 'scripts/evaluate_live_mission.py'
       - 'scripts/configure_live_openvins.py'
+      - 'scripts/prepare_gazebo_openvins_replay.py'
+      - 'tests/test_gazebo_openvins_config.py'
       - 'scripts/configure_mission_nav2.py'
       - 'tests/test_nav2_startup.py'
       - 'scripts/mission_fault_evidence.py'
