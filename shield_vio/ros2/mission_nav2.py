@@ -104,6 +104,16 @@ def _startup_inputs_ready(readiness):
                 and readiness["clock_ns"] > 0 and readiness["fault_relay"] > 0)
 
 
+def _supervisor_inputs_ready(readiness):
+    """Do not issue the first goal until the command authority is healthy."""
+    return bool(readiness.get("supervisor_state") in
+                ("WAIT_COMMAND", "RUN", "SLOW", "RECOVERY_DWELL") and
+                readiness.get("supervisor_state_fresh") and
+                readiness.get("health_scan_ok") and
+                readiness.get("health_sensor_ok") and
+                readiness.get("health_map_ok"))
+
+
 class _ManagedStartup:
     """Issue a single non-blocking STARTUP request; never retry a partial bringup."""
 
@@ -188,6 +198,7 @@ def main():
     last_readiness = {}
     state = "UNKNOWN"
     state_wall = -math.inf
+    health = {}
 
     def grid(m):
         nonlocal map_ready
@@ -198,9 +209,19 @@ def main():
         state = m.data
         state_wall = time.monotonic()
 
+    def health_telemetry(m):
+        try:
+            parsed = json.loads(m.data)
+            if isinstance(parsed, dict):
+                health.clear()
+                health.update(parsed)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            health.clear()
+
     node.create_subscription(OccupancyGrid, "/map", grid,
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     node.create_subscription(String, "/mission/supervisor_state", supervisor, 10)
+    node.create_subscription(String, "/mission/health_telemetry", health_telemetry, 10)
     result = {"interactive": args.interactive, "goal_count": 0 if args.interactive else len(goals),
               "goals": [], "mission_started": False, "confirmatory": False,
               "recovery_required": False, "recovery_attempts": 0}
@@ -279,8 +300,15 @@ def main():
                            and wall-checked.get(name, -float("inf")) < 8.
                            for name in lifecycle_names)
         last_readiness.update(lifecycle_active=active_fresh,
-                              lifecycle_states=lifecycle_states.copy())
-        return bool(inputs_ready and active_fresh and last_readiness["action_server"])
+                              lifecycle_states=lifecycle_states.copy(),
+                              supervisor_state=state,
+                              supervisor_state_fresh=(state != "UNKNOWN" and
+                                                      0 <= wall-state_wall <= 1.),
+                              health_scan_ok=health.get("scan_ok", False),
+                              health_sensor_ok=health.get("sensor_ok", False),
+                              health_map_ok=health.get("map_ok", False))
+        return bool(inputs_ready and active_fresh and last_readiness["action_server"]
+                    and _supervisor_inputs_ready(last_readiness))
 
     try:
         if not spin_until(ready, time.monotonic()+180):
@@ -361,7 +389,10 @@ def main():
                             # because no new goal has been sent; RECOVERY_DWELL
                             # is intentionally excluded so we do not replan
                             # repeatedly inside the same dwell interval.
-                            recovery_deadline = min(wall_end, time.monotonic()+45.)
+                            # OpenVINS/Gazebo can run slower than real time in
+                            # a constrained CI container. Keep the robot stopped
+                            # while allowing enough wall time for health recovery.
+                            recovery_deadline = min(wall_end, time.monotonic()+120.)
                             recovered = spin_until(
                                 lambda: state in _RECOVERY_READY_STATES,
                                 recovery_deadline, sim_end)
