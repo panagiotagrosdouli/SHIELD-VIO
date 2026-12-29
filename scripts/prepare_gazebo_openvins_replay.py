@@ -6,7 +6,6 @@ import csv
 import hashlib
 import json
 import re
-import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -125,7 +124,11 @@ def configure(template, output):
              "init_imu_thresh": "0.1", "num_opencv_threads": "1",
              }
     for key, value in fixed.items():
-        config, count = re.subn(rf"(?m)^{key}:.*$", f"{key}: {value}", config)
+        config, count = re.subn(
+            rf"(?m)^([ \\t]*{re.escape(key)}:).*$",
+            lambda match: f"{match.group(1)} {value}",
+            config,
+        )
         if count != 1:
             raise ValueError(f"missing upstream config key: {key}")
     (dest / "estimator_config.yaml").write_text(config)
@@ -139,7 +142,11 @@ def configure(template, output):
         "gyroscope_noise_density": "1.0e-6",
         "gyroscope_random_walk": "1.0e-7",
     }.items():
-        imu_config, count = re.subn(rf"(?m)^{key}:.*$", f"{key}: {value}", imu_config)
+        imu_config, count = re.subn(
+            rf"(?m)^([ \\t]*{re.escape(key)}:).*$",
+            lambda match: f"{match.group(1)} {value}",
+            imu_config,
+        )
         if count != 1:
             raise ValueError(f"missing upstream IMU config key: {key}")
     (dest / "kalibr_imu_chain.yaml").write_text(imu_config)
