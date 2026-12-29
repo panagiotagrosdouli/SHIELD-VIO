@@ -296,6 +296,10 @@ faults and matched supervisory-control experiments. Its heuristic policy is
 not the frozen calibrated SHIELD-VIO predictor. Runtime, loop closures,
 recovery, and protection efficacy remain unverified until artifacts pass review.
 
+## Live fault-evaluation rule
+
+The clean Gazebo pair is a matched-completion experiment: both baseline and SHIELD must finish the route with shared observability. The fault pair answers a different safety question. The unshielded baseline is retained as a diagnostic reference and may stop under injected camera/IMU faults; that degradation is reported, not converted into a false matched-completion claim. The fault arm passes only when the scheduled faults are independently verified, SHIELD demonstrates a zero-motion hold followed by sensor-valid resume, and all map, SLAM, obstacle-motion and database-integrity evidence is present. These live runs remain exploratory and do not establish calibrated predictor superiority or physical safety.
+
 ## Limitations and next steps
 
 - Diagnose and resolve internal estimator divergence on designated development data.
