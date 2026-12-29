@@ -126,29 +126,64 @@ def evaluate(root, *, frontend="openvins"):
                   "truth_is_evaluation_only":True,"risk_is_calibrated_probability":False}
 
 
+def _shared_observability(*arms):
+    return all(x.get("observability") == "observed" and
+               x.get("supported_seconds", 0) >= .9 * x.get("mission_sim_seconds", 1)
+               for x in arms)
+
+
+def _artifact_integrity(arm):
+    return bool(arm.get("mapping_observed") and
+                arm.get("fused_odom_evidence", {}).get("accepted", 0) > 0 and
+                arm.get("dynamic_obstacle", {}).get("motion_observed") and
+                arm.get("database_audit", {}).get("database_integrity_ok"))
+
+
+def _fault_delivery_verified(arm):
+    return bool(arm.get("faulted_camera_messages", 0) > 0 and
+                arm.get("faulted_imu_messages", 0) > 0 and
+                arm.get("fault_evidence", {}).get("delivery_verified"))
+
+
 def compare(cases):
     pairs={}
     for condition in ("clean","fault"):
         a,b=cases.get(condition+"_baseline"),cases.get(condition+"_shield")
         if not a or not b:
             continue
-        matched=(a.get("appearance_seed")==b.get("appearance_seed") and
-                 a.get("mission_complete") and b.get("mission_complete") and
-                 all(x.get("observability")=="observed" and
-                     x.get("supported_seconds",0)>=.9*x.get("mission_sim_seconds",1) for x in (a,b)))
+        seed_equal = a.get("appearance_seed") == b.get("appearance_seed")
+        shared = bool(seed_equal and _shared_observability(a, b))
+        completed = bool(a.get("mission_complete") and b.get("mission_complete"))
+        matched = bool(shared and completed)
+        pair={"matched_completion_and_observability":matched,
+              "shared_observability":shared,
+              "completed_goals_baseline":a.get("completed_goals"),
+              "completed_goals_shield":b.get("completed_goals"),
+              "paired_appearance_seed":a.get("appearance_seed") if seed_equal else None,
+              "unsafe_motion_difference_shield_minus_baseline_s":
+              (b["observed_unsafe_motion_seconds"]-a["observed_unsafe_motion_seconds"]
+               if matched else None)}
         if condition=="fault":
-            matched=matched and all(x.get("faulted_camera_messages",0)>0 and
-                                    x.get("faulted_imu_messages",0)>0 and x.get("fault_evidence",{}).get("delivery_verified") for x in (a,b))
-        pairs[condition]={"matched_completion_and_observability":bool(matched),
-                          "completed_goals_baseline":a.get("completed_goals"),
-                          "completed_goals_shield":b.get("completed_goals"),
-                          "paired_appearance_seed":a.get("appearance_seed") if a.get("appearance_seed")==b.get("appearance_seed") else None,
-                          "unsafe_motion_difference_shield_minus_baseline_s":
-                          (b["observed_unsafe_motion_seconds"]-a["observed_unsafe_motion_seconds"]
-                           if matched else None)}
+            delivery = bool(shared and _fault_delivery_verified(a) and
+                            _fault_delivery_verified(b))
+            recovery = bool(delivery and
+                            b.get("fault_evidence", {}).get(
+                                "camera_hold_and_resume_verified"))
+            pair.update({
+                # This remains false when the injected fault prevents the
+                # unshielded arm from finishing. It is not a matched-completion
+                # comparison and must not be used for a superiority claim.
+                "matched_completion_and_observability":bool(matched and delivery),
+                # Fault experiments have a different primary question: was the
+                # fault delivered and did SHIELD hold and resume safely?
+                "fault_evidence_and_recovery_verified":recovery,
+                "fault_delivery_verified":delivery,
+                "baseline_fault_completion_is_diagnostic":True,
+                "baseline_degradation_observed":not bool(a.get("mission_complete")),
+            })
+        pairs[condition]=pair
     return {"cases":cases,"paired_comparison":pairs,"confirmatory":False,
             "note":"One seed per arm; no superiority claim. Commanded motion is not collision measurement."}
-
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -165,14 +200,16 @@ def main():
     report=compare(cases)
     (a.root/"comparison.json").write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2))
-    if (not all(x.get("mission_complete") and x.get("mapping_observed")
-                and x.get("fused_odom_evidence",{}).get("accepted",0)>0
-                and x.get("dynamic_obstacle",{}).get("motion_observed")
-                and x.get("database_audit",{}).get("database_integrity_ok") for x in cases.values())
-            or not all(x["matched_completion_and_observability"] for x in report["paired_comparison"].values())
-            or not cases.get("fault_shield",{}).get("fault_evidence",{}).get("camera_hold_and_resume_verified")
-            or not all(cases.get("clean_"+mode, {}).get("database_audit",{}).get("global_loop_observed")
-                       for mode in ("baseline","shield"))):
+    clean_pair = report["paired_comparison"].get("clean", {})
+    fault_pair = report["paired_comparison"].get("fault", {})
+    required_artifacts = [cases.get(name, {}) for name in
+                          ("clean_baseline", "clean_shield",
+                           "fault_baseline", "fault_shield")]
+    if (not all(_artifact_integrity(x) for x in required_artifacts)
+            or not clean_pair.get("matched_completion_and_observability")
+            or not fault_pair.get("fault_evidence_and_recovery_verified")
+            or not all(cases.get("clean_"+mode, {}).get("database_audit", {}).get(
+                "global_loop_observed") for mode in ("baseline", "shield"))):
         raise SystemExit(1)
 
 
