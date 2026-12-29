@@ -3,8 +3,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from shield_vio.ros2.mission_nav2 import (_ManagedStartup, _goal_interlock_reason,
-                                          _startup_inputs_ready)
+from shield_vio.ros2.mission_nav2 import (_ManagedStartup, _can_replan_after_interlock,
+                                          _goal_interlock_reason, _startup_inputs_ready)
 
 
 class TestStartup(unittest.TestCase):
@@ -106,6 +106,20 @@ class TestCancellationEvidence(unittest.TestCase):
                        self.evidence(status=4),self.evidence(status=6)):
             self.assertTrue(result['terminal_confirmed'])
             self.assertFalse(result['cancel_confirmed'])
+
+
+class TestRecoveryReplan(unittest.TestCase):
+    def test_only_terminal_shield_holds_are_replan_candidates(self):
+        confirmed = {"cancel_confirmed": True}
+        self.assertTrue(_can_replan_after_interlock("HOLD_RELOCALIZE", confirmed))
+        self.assertTrue(_can_replan_after_interlock("HOLD_DIVERGENCE", confirmed))
+        for state in ("INDEPENDENT_STOP", "OPERATOR_HOLD", "WAIT_COMMAND", "RUN"):
+            with self.subTest(state=state):
+                self.assertFalse(_can_replan_after_interlock(state, confirmed))
+
+    def test_unconfirmed_cancellation_never_releases_replan(self):
+        for state in ("HOLD_RELOCALIZE", "HOLD_DIVERGENCE"):
+            self.assertFalse(_can_replan_after_interlock(state, {"cancel_confirmed": False}))
 
 
 class TestGoalStartupInterlock(unittest.TestCase):
